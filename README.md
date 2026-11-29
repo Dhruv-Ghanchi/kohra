@@ -29,6 +29,32 @@ Environmental readings come from live APIs; modelled estimates are calculated fr
 | Families lack local community context | Regional forecasts smooth over hotspots, and neighbours need a low-friction way to share observations | **Community Pulse** compares fresh OpenAQ stations with CAMS; opt-in city-level check-ins can be shared and imported by link, alongside **RWA / School bulletins** and a clearly illustrative commute scenario |
 | Generic advice ignores who is at home | Children, older adults, and people with lung/heart disease are more vulnerable | Profile-aware rules and **claim-bound AI plans** tailored to household vulnerability, heating, and commute |
 
+## Approach and logic
+
+The brief is about people under winter smog making daily decisions with too little usable information. Kohra's approach is to turn live air data into **specific, safe actions for one household and its community**, and to be explicit about how sure it is of each number.
+
+1. **Hours, not a daily average.** Smog peaks at particular hours, so the unit of advice is the hour.
+   - Kohra merges hourly PM2.5 with boundary-layer height and wind.
+   - It flags inversion "lid" hours (mixing layer < 400 m and wind < 2 m/s).
+   - It slides a window across daylight hours to find the best and the worst stretch to be outside.
+2. **Numbers people can feel.** Trailing 24-hour PM2.5 is translated into multiples of the WHO 24-hour guideline (15 µg/m³) and cigarette-equivalents, instead of a bare AQI number.
+3. **Indoors is not automatically safe.** A mass-balance room model separates outdoor air leaking in from indoor sources (incense, mosquito coils, coal heaters). It shows what closing windows, a DIY box-fan filter or a purifier actually changes.
+4. **Advice depends on who is at home.** Children, older adults and people with asthma or heart disease get a stricter outdoor threshold. Commute choices are compared on CO₂, PM2.5 emitted and personal inhaled dose.
+5. **Community context, clearly labelled.**
+   - Nearby OpenAQ ground monitors are compared with the regional CAMS model.
+   - When at least two fresh monitors read above the precaution limit and the model does not, the higher monitor reading is used (a safety floor).
+   - Resident check-ins and RWA/school bulletins add local context, but they are marked "not verified" and never enter any PM2.5 value.
+6. **Calculations first, GenAI second.**
+   - Every number comes from deterministic, tested formulas in `public/js/engine.js`, shared by browser and server.
+   - Gemini or Groq only phrase the plan and answer questions. Each step must cite a computed fact (`factId`), and every number in it must match that fact; otherwise the answer is retried once, then replaced by the rule-based plan or withheld.
+   - When the household's outdoor rule says the air is unhealthy, outdoor-safety answers come from fixed rules, not from the model.
+7. **Honest about certainty.** Each figure is labelled as measured (live sensors), estimated (CAMS model or disclosed formula) or resident-reported. Data freshness and station coverage are shown, never hidden.
+8. **Usable by the people affected.**
+   - Full English and हिन्दी interface, including place search typed in Devanagari, plus voice questions.
+   - WCAG 2.2 AA keyboard and screen-reader support.
+   - No sign-up.
+   - Graceful degradation: optional data has short deadlines, and AI providers fail over to each other and then to rules.
+
 ## How it works
 
 ```
