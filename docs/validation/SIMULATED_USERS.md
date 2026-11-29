@@ -42,10 +42,12 @@ Fake check-ins went only to a "Simtest" city, so real city feeds were not touche
 1. **The safety floor worked twice in this run.** In Karachi the model estimated a PM2.5 of 13.2,
    and in Bengaluru 31.7. In both cities, local monitors read above the precaution limit, so Kohra
    switched to precaution advice.
-2. **Slow Hindi answer:** one Hindi question took 28 s. Likely cause: the AI provider was slow or
-   failed over to the backup. A loading message plus a timeout on Hindi answers would help.
-3. **Mixed-language Hindi answer:** one Hindi answer left the band name "Unhealthy for sensitive
-   groups" in English. Pass a translated band label in the facts.
+2. **Fixed (e20616a):** one Hindi answer took 28 s. Each AI call's timeout went from 25 s to 12 s
+   (`AI_TIMEOUT_MS`), so the main provider plus the backup now fit inside Vercel's 30 s function limit.
+3. **Fixed (e20616a, e2d444a):** Hindi answers left band names in English and stopped mid-sentence:
+   Devanagari uses roughly 3-4x more tokens, so the 350-token cap cut them off. The prompts now give
+   the band names in Hindi, and Hindi output limits are 1000 tokens for answers and 2000 for plans.
+   Rechecked on production with 3 questions for Kolkata: all complete, 1.5-4.2 s, band names in Hindi.
 4. **Policy question:** in Kathmandu (US AQI 144) and Dhaka (US AQI 120), the AI plan path runs
    because the precaution limit is set at 55.4 µg/m³. Confirm with the pilot partner that this
    threshold suits households with children.
