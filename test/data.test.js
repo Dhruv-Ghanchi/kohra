@@ -109,6 +109,19 @@ test('an OpenAQ answer that fails the schema is reported as invalid_response', a
   assert.equal(stations.coverage, 'error');
 });
 
+test('a Hindi (Devanagari) place search asks the geocoder in Hindi; Latin searches stay English', async () => {
+  const urls = [];
+  const fetchImpl = async (url) => {
+    urls.push(new URL(String(url)));
+    return json({ results: [{ name: 'दिल्ली', admin1: 'दिल्ली', country: 'भारत', country_code: 'IN', latitude: 28.65, longitude: 77.23 }] });
+  };
+  const ds = createDataSource(fetchImpl);
+  const [hit] = await ds.geocode('दिल्ली');
+  assert.deepEqual(hit, { name: 'दिल्ली', region: 'दिल्ली, भारत', lat: 28.65, lon: 77.23, countryCode: 'IN' });
+  await ds.geocode('Delhi');
+  assert.deepEqual(urls.map((u) => [u.searchParams.get('name'), u.searchParams.get('language')]), [['दिल्ली', 'hi'], ['Delhi', 'en']]);
+});
+
 test('hourly series whose arrays do not line up with time are rejected, not silently misaligned', async () => {
   const broken = structuredClone(data);
   broken.aq.hourly.pm2_5 = broken.aq.hourly.pm2_5.slice(1);

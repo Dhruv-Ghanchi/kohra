@@ -6,6 +6,7 @@ import { cleanText } from './validate.js';
 const AQ_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality';
 const WX_URL = 'https://api.open-meteo.com/v1/forecast';
 const GEO_URL = 'https://geocoding-api.open-meteo.com/v1/search';
+const DEVANAGARI = /[\u0900-\u097F]/;
 const REVERSE_URL = 'https://nominatim.openstreetmap.org/reverse';
 const OPENAQ_URL = 'https://api.openaq.org/v3/locations';
 const TTL_MS = 10 * 60 * 1000; // CAMS updates hourly; 10 min cache is plenty
@@ -258,8 +259,10 @@ export function createDataSource(fetchImpl = fetch, { openaqKey = '', stationTim
     }
   }
 
+  /** Open-Meteo matches names in the requested language only, so a Devanagari query must be searched in Hindi. */
   async function geocode(q) {
-    const json = await getJson(`${GEO_URL}?name=${encodeURIComponent(q)}&count=6&language=en&format=json`, {}, undefined, GeocodeSchema);
+    const language = DEVANAGARI.test(q) ? 'hi' : 'en';
+    const json = await getJson(`${GEO_URL}?name=${encodeURIComponent(q)}&count=6&language=${language}&format=json`, {}, undefined, GeocodeSchema);
     return (json.results ?? []).map((r) => ({
       name: r.name,
       region: [r.admin1, r.country].filter(Boolean).join(', '),
