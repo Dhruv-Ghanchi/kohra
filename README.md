@@ -57,7 +57,7 @@ chat + voice mic ───────────────────► /a
    - `/api/plan` enforces Zod schema + **strict claim-level grounding**: `summary` is validated against `FACTS.claims.summary`, every step must reference a valid `factId` in `FACTS.claims`, and its numbers/durations must match that specific claim or `PROFILE`.
    - When the household precaution rule marks today's or tomorrow's outdoor forecast unhealthy, the plan is rules-based and outdoor-safety questions receive fixed rules-based guidance instead of free-form model text. Otherwise Q&A checks numbers, elapsed durations, percentages, cross-metric units, and common contradictory outdoor advice. Failures trigger one retry at temperature `0`; plans fall back to rules and Q&A withholds an answer that still fails validation.
    - **Safety limit:** text-pattern checks cannot prove semantic safety or medical correctness. They are a secondary guard, not a medical review or guarantee; follow official local alerts and clinician advice.
-   - **Provider resilience:** Gemini and Groq are interchangeable. Either key can run the AI features alone. If both are configured, Kohra tries the preferred provider first and switches to the other **only on typed transient or configuration failures**: network, timeout, 429, 5xx, empty or unreadable output, 401/403, or an unknown model. It never switches on a 400, a safety refusal, a grounding failure or malformed plan output. A per-provider circuit breaker skips a provider after 3 consecutive transient failures (30 s) or an auth/config error (5 min). Health probes also try the alternate provider and report which one answered. Gemini can additionally try configured model variants before provider failover. Set `AI_FAILOVER=off` to disable cross-provider fallback. See [docs/DEPLOY_SECURITY.md](docs/DEPLOY_SECURITY.md).
+   - **Provider resilience:** Gemini and Groq are interchangeable. Either key can run the AI features alone. If both are configured, Kohra tries the preferred provider first and switches to the other **only on typed transient or configuration failures**: network, timeout, 429, 5xx, empty or unreadable output, 401/403, or an unknown model. An invalid or expired key reported as a 400 (Google AI Studio's `API_KEY_INVALID`; Groq 400s are checked against the same invalid-key messages) counts as an auth error and does switch. It never switches on any other 400, a safety refusal, a grounding failure or malformed plan output. A per-provider circuit breaker skips a provider after 3 consecutive transient failures (30 s) or an auth/config error (5 min). Health probes also try the alternate provider and report which one answered. Gemini can additionally try configured model variants before provider failover. Set `AI_FAILOVER=off` to disable cross-provider fallback. See [docs/DEPLOY_SECURITY.md](docs/DEPLOY_SECURITY.md).
 4. **AI privacy notice:** Requesting an AI plan or Q&A answer sends the selected place label, validated household profile, derived air-quality facts, and (for Q&A) your typed or voice-transcribed question to the configured provider. Raw coordinates are used by Kohra's server to fetch local conditions and are not included in the compact AI facts payload. **If both keys are configured, a request that fails over sends the same question, profile flags and facts to the second provider**, so two third-party processors may see it. Set `AI_FAILOVER=off` (or configure one key) to prevent this. There are no accounts or Kohra cookies. Browser voice input uses your browser's speech recognition service.
 5. **Community check-in privacy:** sharing requires an explicit checkbox. The link includes only the selected city label, qualitative category, and observation time; it contains no account, name, or coordinates. Recipients choose whether to save it locally. Link check-ins are never sent to Kohra's server; only posts to the opt-in city feed (below) are.
 6. **Shared city feed (opt-in):** residents can also post a check-in to a city-level feed that other visitors of that city can see.
@@ -91,6 +91,7 @@ Commands:
 ```bash
 npm run dev          # restart on file changes, loads .env
 npm test             # offline unit + integration tests (stubbed upstreams)
+npm run lint         # ESLint 9 (recommended rules + complexity <= 20, no exemptions)
 npm run check        # syntax check + offline tests
 npm run test:e2e     # responsive browser flow + WCAG 2.0/2.1/2.2 Axe checks
 npm run test:live-ai # live AI + Open-Meteo smoke tests (uses provider quota)
@@ -99,13 +100,32 @@ npm run bench:check  # same, exits non-zero if a budget in docs/PERFORMANCE.md i
 npm run validate:estimates  # compare CAMS PM2.5 with OpenAQ monitors (needs OPENAQ_API_KEY)
 ```
 
-CI (`.github/workflows/ci.yml`) runs on Node 22 and 24: syntax, unit, E2E, the benchmark budgets
-and a Trivy image scan. `live-ai.yml` runs live provider smoke tests weekly or on demand when
+CI (`.github/workflows/ci.yml`) runs on Node 22 and 24: lint, syntax, unit, E2E with Axe, `npm audit`,
+the benchmark budgets and a Trivy image scan. `live-ai.yml` runs live provider smoke tests weekly or on demand when
 repository secrets are set. More detail:
 
 - [docs/PERFORMANCE.md](docs/PERFORMANCE.md): benchmark results;
 - [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md): automated and manual accessibility checks;
 - [docs/DEPLOY_SECURITY.md](docs/DEPLOY_SECURITY.md): Cloud Armor and image security.
+
+### Testing and code quality
+
+- **133 offline `node:test` tests** with every upstream stubbed, so they run without keys or network:
+  - the decision engine and the Community Pulse claims;
+  - grounding: invented numbers are rejected;
+  - rule-based safety answers in English and Hindi;
+  - provider failover and the circuit breaker;
+  - the Gemini SDK path;
+  - the Upstash store;
+  - community check-ins (consent, expiry, report hiding);
+  - OpenAQ station coverage (`live`, `partial`, `stale_only`, `no_stations`, `error`), nearest-first selection and upstream schema guards;
+  - vendor and font routes.
+- **Coverage** (`node --test --experimental-test-coverage test/*.test.js`): about 98% of lines and 85% of branches.
+- **Browser suites** (Playwright):
+  - the full flow at 320, 375, 768 and 1366 px, with Axe WCAG 2.0, 2.1 and 2.2 checks;
+  - keyboard use of the hour chart (arrow keys, Home/End, Enter/Space, `aria-pressed`);
+  - network-error, AI-unavailable, zoom and text-spacing states.
+- **Lint:** ESLint 9 with `complexity: 20`, enforced without per-function exemptions. `.editorconfig` keeps formatting consistent.
 
 ### Provider rate-limit & model notes
 - **Gemini AI Studio Free Tier:** Flash models typically enforce ~15 RPM / ~1M TPM / ~1,500 RPD per Google Cloud project (`gemini-3-flash-preview`, `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-3.5-flash`). Legacy `gemini-2.5-flash` is unavailable to new projects (`404`). Set `GEMINI_BACKEND=vertex` only for Vertex AI Express Mode keys.

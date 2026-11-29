@@ -50,15 +50,15 @@ When both `GEMINI_API_KEY` and `GROQ_API_KEY` are set, Kohra falls back to the s
 
 It **never** falls back for:
 
-* a 400 (bad request);
+* any other 400 (a bad request);
 * a safety refusal;
 * a grounding failure (invented numbers);
 * malformed plan output.
 
 Those would fail the same way elsewhere, or they need to be withheld.
 
-Google AI Studio reports an invalid or expired key as HTTP **400** `API_KEY_INVALID`, not 401.
-Kohra treats it as an auth error, so it fails over.
+Google AI Studio reports an invalid or expired key as HTTP **400** `API_KEY_INVALID`, not 401, and
+Groq 400s are checked against the same invalid-key messages. Kohra treats a match as an auth error, so it fails over.
 
 Live check on 2026-11-29, with a real invalid Gemini key and a valid Groq key:
 
