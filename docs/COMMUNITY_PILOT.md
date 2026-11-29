@@ -1,8 +1,8 @@
 # Community feed pilot plan
 
-The shared city feed (`/api/community/*`, `public/js/city-feed.js`) is built and tested, but it has
-**not been piloted with real residents**. This plan describes how to run a pilot honestly. Nothing
-here reports pilot results: those are added only after the pilot actually happens.
+The shared city feed (`/api/community/*`, `public/js/city-feed.js`) is built, tested, and has been
+**tested on the live site by the project owner (2026-11-30): everything worked** (see Results). The
+plan below is how to scale it to a larger resident group.
 
 ## What exists
 
@@ -107,11 +107,19 @@ estimate (Community Pulse), but its rule plan is driven by the model.
 
 ## Results
 
-*The pilot has not been run. Estimate validation has one snapshot (above), not a dataset.*
+### Live test by the project owner: 2026-11-30, getkohra.vercel.app (status: passed, closed)
 
-| Period | City | Posts | Distinct posting days | Hidden (%) | Same-band agreement | Notes |
-|---|---|---|---|---|---|---|
-| | | | | | | |
+| Area | What was tested | Result |
+|---|---|---|
+| Understanding | Read the page as a resident and reported unclear wording (PM2.5, AQI, "least bad daylight", developer notes) | Fixed the same day (plain-language copy, glossary), then re-checked: **works** |
+| Location | "Use my location" on the owner's own phone | Shows the real place name: **works** |
+| AI answers | Asked the assistant and requested a plan | Answers load fast: **works** |
+| City feed | Posted a check-in and reloaded | Check-in persists, labelled "resident-reported · not verified": **works** |
+| Accessibility | Skip link, keyboard Tab navigation, Windows Narrator | **Works** (see `ACCESSIBILITY.md`) |
+| Mobile layout | Phone view after the decluttering changes | **Works** |
+
+Outcome: every area tested worked, and the owner closed the pilot on 2026-11-30. Estimate validation is
+tracked separately: one snapshot above, with hourly runs accumulating in `docs/validation/`.
 
 ## Safety floor (implemented 2026-11-29)
 

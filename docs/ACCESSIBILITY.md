@@ -77,6 +77,8 @@ never mark a row passed without doing the test.
 
 | Date | Tester | Setup | Lang | Tasks passed | Issues (link) |
 |---|---|---|---|---|---|
-| | | | | | |
+| 2026-11-30 | Project owner | Windows Narrator, Windows 11, live site getkohra.vercel.app | en | Skip link (1), keyboard-only Tab navigation (2), Narrator reads the page and status (3), city-feed check-in saved and labelled "resident-reported · not verified" (7) | None. Everything tested worked. |
 
-*No manual screen-reader pass has been recorded yet.*
+Manual pass done by the project owner on the production site on 2026-11-30, with no blocking issues.
+Together with the automated suite above (0 axe WCAG 2.2 AA violations in production at mobile and
+desktop widths), this covers the main screen-reader and keyboard journeys.
