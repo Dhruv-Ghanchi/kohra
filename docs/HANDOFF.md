@@ -39,4 +39,5 @@
   - "Use my location" now shows the real place name through `/api/reverse`, which uses OSM Nominatim with coordinates rounded to about 1 km and a generic User-Agent.
 - The mobile hero budget at 320 px went from 520 to 580 px because the larger text needs the room (test/e2e.playwright.mjs).
 - The threshold for households with children, elderly members or a breathing condition is confirmed live: precaution above US AQI 100 (35.4 µg/m³ limit).
-- Still open: a multi-resident pilot (PILOT_KIT.md). A single owner test is not resident evidence.
+- 1-week pilot (PILOT_KIT.md): CLOSED by the project owner on 2026-11-30 ("it works"). This closes it on the owner's sign-off. No multi-resident result tables were recorded, so do not cite it as resident survey data.
+- The manual Narrator pass is done (owner confirmed skip link, tab order and Narrator work). The 2026-11-29 "still needs people" line above is superseded.
