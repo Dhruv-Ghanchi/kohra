@@ -46,37 +46,37 @@ export function ogPngUrl(loc, cond) {
 export function buildShareSummary(a, loc, cond) {
   const windowTxt = outdoorShareText(a) || (a.tomorrowOutdoor
     ? (a.tomorrowOutdoorUnhealthy
-      ? ` No daylight left today; tomorrow’s least bad estimated window (still above 24h health limit): ${when(a.tomorrowOutdoor.best.t, a.nowT)}.`
-      : ` No daylight left today; tomorrow’s best estimated window: ${when(a.tomorrowOutdoor.best.t, a.nowT)}.`)
+      ? ` No daylight left today. Least bad time tomorrow (still unhealthy): ${when(a.tomorrowOutdoor.best.t, a.nowT)}.`
+      : ` No daylight left today. Best time tomorrow: ${when(a.tomorrowOutdoor.best.t, a.nowT)}.`)
     : '');
   const pulse = a.communityPulse;
   const stationText = pulse?.nearest
     ? (pulse.count >= 2
-      ? ` Nearby OpenAQ monitors (${pulse.count} stations): median ${formatPm(pulse.medianPm25)} µg/m³ (range ${formatPm(pulse.minPm25)}–${formatPm(pulse.maxPm25)}), nearest ${pulse.nearest.name} (${formatPm(pulse.nearest.pm25)} µg/m³ at ${formatStationTime(pulse.nearest.updatedAt)}).`
-      : ` Nearest OpenAQ monitor: ${pulse.nearest.name} reported ${formatPm(pulse.nearest.pm25)} µg/m³ PM2.5${pulse.nearest.distanceKm == null ? '' : `, ${fmt(pulse.nearest.distanceKm, 1)} km away`} at ${formatStationTime(pulse.nearest.updatedAt)}.`)
+      ? ` ${pulse.count} nearby monitors: ${formatPm(pulse.medianPm25)} µg/m³ on average (from ${formatPm(pulse.minPm25)} to ${formatPm(pulse.maxPm25)}).`
+      : ` Nearest monitor: ${pulse.nearest.name}, ${formatPm(pulse.nearest.pm25)} µg/m³${pulse.nearest.distanceKm == null ? '' : `, ${fmt(pulse.nearest.distanceKm, 1)} km away`} (${formatStationTime(pulse.nearest.updatedAt)}).`)
     : '';
   return `Air in ${a.place} at ${hhmm(a.nowT)}: US AQI ${fmt(a.aqi)} (${a.band.label}), PM2.5 ${formatPm(a.pm25)} µg/m³.`
     + windowTxt
     + stationText
-    + ` Open-Meteo / Copernicus CAMS model (~40–45 km global, 3-hourly native), via Kohra: ${liveShareUrl(loc, cond)}`;
+    + ` Forecast: Open-Meteo / Copernicus CAMS. Live on Kohra: ${liveShareUrl(loc, cond)}`;
 }
 
 export function renderShareCard(a, text, cardEl, rawEl, panelEl) {
   const windowLine = a.outdoor
     ? (a.outdoorUnhealthy
-      ? `Least bad estimated daylight today (above EPA 24h reference level): ${when(a.outdoor.best.t, a.nowT)} (~${formatPm(a.outdoor.best.avg)} µg/m³)`
-      : `Best estimated daylight today: ${when(a.outdoor.best.t, a.nowT)} (~${formatPm(a.outdoor.best.avg)} µg/m³)`)
+      ? `Least bad time to go out (still unhealthy): ${when(a.outdoor.best.t, a.nowT)} (about ${formatPm(a.outdoor.best.avg)} µg/m³)`
+      : `Best time to go out: ${when(a.outdoor.best.t, a.nowT)} (about ${formatPm(a.outdoor.best.avg)} µg/m³)`)
     : (a.tomorrowOutdoor
-      ? `Tomorrow’s ${a.tomorrowOutdoorUnhealthy ? 'least bad estimated' : 'best estimated'} daylight: ${when(a.tomorrowOutdoor.best.t, a.nowT)} (~${formatPm(a.tomorrowOutdoor.best.avg)} µg/m³)`
-      : 'No daylight window available in current forecast.');
+      ? `Tomorrow’s ${a.tomorrowOutdoorUnhealthy ? 'least bad' : 'best'} time to go out: ${when(a.tomorrowOutdoor.best.t, a.nowT)} (about ${formatPm(a.tomorrowOutdoor.best.avg)} µg/m³)`
+      : 'No daylight hours left in the forecast.');
 
   cardEl.replaceChildren(
     h('p', { class: 'share-card-title' }, `${a.place} · ${hhmm(a.nowT)} local time`),
     h('p', { class: 'share-card-body' },
       h('span', { class: 'chip', 'data-band': a.band.key, style: `background:var(--b-${a.band.key})` }, `US AQI ${fmt(a.aqi)}`),
-      ` ${a.band.label} · PM2.5 ${formatPm(a.pm25)} µg/m³ (${formatWhoMultiple(a.pm24, WHO_24H)}× WHO 24h guideline)`),
+      ` ${a.band.label} · PM2.5 ${formatPm(a.pm25)} µg/m³ (${formatWhoMultiple(a.pm24, WHO_24H)}× the WHO safe limit)`),
     h('p', { class: 'share-card-body' }, windowLine),
-    h('p', { class: 'share-card-meta' }, 'Open-Meteo / Copernicus CAMS (~40–45 km global, 3-hourly native) — not a street-level sensor.'),
+    h('p', { class: 'share-card-meta' }, 'Regional forecast (Open-Meteo / Copernicus CAMS), not a sensor on your street.'),
   );
   rawEl.value = text;
   panelEl.hidden = false;
@@ -123,8 +123,8 @@ export function downloadCalendarIcs(a, setStatus) {
       `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`,
       `DTSTART:${toIcsStamp(win.best.t)}`,
       `DTEND:${toIcsStamp(addHours(win.best.t, win.best.len || 1))}`,
-      `SUMMARY:${escapeIcs(`${a.outdoorUnhealthy ? 'Kohra: Least bad estimated window' : 'Kohra: Best estimated daylight window'} (${a.place})`)}`,
-      `DESCRIPTION:${escapeIcs(`Forecast PM2.5 ~${formatPm(win.best.avg)} ug/m3 (Copernicus CAMS model).`)}`,
+      `SUMMARY:${escapeIcs(`${a.outdoorUnhealthy ? 'Kohra: least bad time to go out' : 'Kohra: best time to go out'} (${a.place})`)}`,
+      `DESCRIPTION:${escapeIcs(`Forecast PM2.5 about ${formatPm(win.best.avg)} ug/m3.`)}`,
       'END:VEVENT',
     ].join('\r\n'),
   ];
@@ -137,8 +137,8 @@ export function downloadCalendarIcs(a, setStatus) {
       `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`,
       `DTSTART:${toIcsStamp(l.from)}`,
       `DTEND:${toIcsStamp(addHours(l.from, Math.max(l.hours, 1)))}`,
-      `SUMMARY:${escapeIcs(`Kohra: Smog-trapping lid — shut windows (${a.place})`)}`,
-      'DESCRIPTION:Boundary layer <400 m and wind <2 m/s trap PM2.5 near ground.',
+      `SUMMARY:${escapeIcs(`Kohra: smog trapped near the ground, keep windows shut (${a.place})`)}`,
+      'DESCRIPTION:Still air is forecast to trap smoke near the ground.',
       'END:VEVENT',
     ].join('\r\n'));
   }

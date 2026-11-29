@@ -52,12 +52,16 @@
           <button type="button" class="ghost quick-city" data-city="Kolkata">Kolkata</button>
           <button type="button" class="ghost quick-city" data-city="Kraków">Kraków</button>
         </div>
-        <p class="caveat" id="caveat" hidden>24-hour comparison: 22 µg/m³ PM2.5 over 24 h ≈ 1 cigarette (Berkeley Earth). Illustrative only, not medical equivalence.</p>
+        <p class="caveat" id="caveat" hidden></p>
         <div class="beats" id="beats" hidden>
           <div class="beat" id="beat-now"></div>
           <div class="beat" id="beat-window"></div>
           <div class="beat" id="beat-lid"></div>
         </div>
+        <details class="glossary" id="glossary" hidden>
+          <summary id="glossary-title">What do these numbers mean?</summary>
+          <dl id="glossary-list"></dl>
+        </details>
         <div class="hero-meta">
           <p class="freshness" id="model-freshness" hidden></p>
           <div class="hero-actions">
@@ -73,7 +77,7 @@
             <button type="button" id="share-copy" class="primary">Copy summary</button>
             <button type="button" id="share-link" class="ghost dark-ghost">Copy live link</button>
             <button type="button" id="share-png" class="ghost dark-ghost">Save PNG card</button>
-            <button type="button" id="share-ics" class="ghost dark-ghost">Add clean window to calendar (.ics)</button>
+            <button type="button" id="share-ics" class="ghost dark-ghost">Add best time to calendar</button>
             <button type="button" id="share-close" class="ghost dark-ghost">Close</button>
           </div>
         </div>
@@ -115,7 +119,7 @@
 
       <section aria-labelledby="h-map">
         <div class="section-head">
-          <h2 id="h-map">Wind, Community Pulse &amp; local monitors</h2>
+          <h2 id="h-map">Nearby air monitors &amp; wind</h2>
           <span class="wind-pill" id="wind-pill"></span>
         </div>
         <p class="lede" id="map-lede"></p>
@@ -141,29 +145,56 @@
             <button type="button" id="comm-school" class="seg-btn" aria-pressed="false">School / recess notice</button>
           </div>
         </div>
-        <p class="lede" id="community-lede">Turn live air data into a ready-to-share resident or school notice, an illustrative neighbourhood commute scenario, and a calendar reminder.</p>
+        <p class="lede" id="community-lede">A ready-made notice you can paste into your building or school WhatsApp group.</p>
         <div class="comm-grid">
           <div class="comm-bulletin" id="comm-bulletin"></div>
           <div class="comm-side">
             <div class="comm-pledge" id="comm-pledge">
               <label for="comm-households" class="field">
-                <span class="field-label">Modeled scenario: if nearby households switch together</span>
+                <span class="field-label" id="comm-households-label">If neighbours switch their commute too</span>
                 <select id="comm-households">
-                  <option value="5">5 households (illustrative)</option>
-                  <option value="10" selected>10 households (illustrative)</option>
-                  <option value="20">20 households (illustrative)</option>
+                  <option value="5">5 households</option>
+                  <option value="10" selected>10 households</option>
+                  <option value="20">20 households</option>
                 </select>
               </label>
               <p class="note" id="comm-pledge-out"></p>
             </div>
             <div class="comm-actions">
               <button type="button" id="comm-copy" class="primary">Copy bulletin</button>
-              <button type="button" id="comm-ics" class="ghost dark-ghost">Add clean window to calendar (.ics)</button>
+              <button type="button" id="comm-ics" class="ghost dark-ghost">Add best time to calendar</button>
             </div>
           </div>
         </div>
-        <div class="community-checkins">
-          <h3 id="checkin-title">Resident check-ins</h3>
+        <div id="cityfeed" class="community-checkins cityfeed" role="region" aria-labelledby="cityfeed-title">
+          <h3 id="cityfeed-title">What are people in your city seeing?</h3>
+          <p id="cityfeed-explainer" class="note">Tell others in your city what the air looks like. Posts show for 24 hours. Only the city name and your answer are shared, never your name or location.</p>
+          <p class="note">City: <strong id="cityfeed-city">—</strong></p>
+          <form id="cityfeed-form" class="checkin-form">
+            <label class="field" for="cityfeed-condition">
+              <span class="field-label" id="cityfeed-condition-label">What do you see?</span>
+              <select id="cityfeed-condition" name="condition">
+                <option value="haze">Haze / reduced visibility</option>
+                <option value="smoke">Visible smoke</option>
+                <option value="dust">Dust in the air</option>
+                <option value="clear">No visible haze</option>
+              </select>
+            </label>
+            <label class="checkin-consent">
+              <input id="cityfeed-consent" type="checkbox" required>
+              <span id="cityfeed-consent-label">Show my answer and city name to others for 24 hours.</span>
+            </label>
+            <button type="submit" id="cityfeed-submit" class="primary" disabled>Post</button>
+          </form>
+          <p id="cityfeed-status" class="note" role="status" aria-live="polite" tabindex="-1"></p>
+          <h4 id="cityfeed-list-title">Reported by residents in the last 24 hours</h4>
+          <p id="cityfeed-empty" class="note">No resident observations for this city in the last 24 hours.</p>
+          <ul id="cityfeed-list" class="checkin-feed cityfeed-list" aria-labelledby="cityfeed-list-title"></ul>
+          <button type="button" id="cityfeed-refresh" class="ghost dark-ghost">Refresh</button>
+        </div>
+        <details class="community-checkins" id="checkin-details">
+          <summary id="checkin-summary">Share privately by link instead</summary>
+          <h3 id="checkin-title" class="sr">Private check-in link</h3>
           <p id="checkin-explainer" class="note">Share a brief city-level observation. It is not a sensor reading, is not verified, and is not sent to Kohra’s server.</p>
           <form id="checkin-form" class="checkin-form">
             <label class="field" for="checkin-condition">
@@ -194,33 +225,7 @@
           <p id="checkin-feed-empty" class="note">No saved check-ins. Shared reports expire after 24 hours.</p>
           <ul id="checkin-feed" class="checkin-feed"></ul>
           <button type="button" id="checkin-clear" class="ghost dark-ghost" hidden>Clear saved check-ins</button>
-        </div>
-        <div id="cityfeed" class="community-checkins cityfeed" role="region" aria-labelledby="cityfeed-title">
-          <h3 id="cityfeed-title">City feed (shared)</h3>
-          <p id="cityfeed-explainer" class="note">Opt-in observations from residents of this city. Unlike check-in links, these are sent to Kohra’s server and shown to anyone viewing this city for 24 hours. Not sensor data, not verified, and never mixed into the readings above. Only the city name and what you see are stored: no name, location or health details.</p>
-          <p class="note">City: <strong id="cityfeed-city">—</strong></p>
-          <form id="cityfeed-form" class="checkin-form">
-            <label class="field" for="cityfeed-condition">
-              <span class="field-label" id="cityfeed-condition-label">What do you see?</span>
-              <select id="cityfeed-condition" name="condition">
-                <option value="haze">Haze / reduced visibility</option>
-                <option value="smoke">Visible smoke</option>
-                <option value="dust">Dust in the air</option>
-                <option value="clear">No visible haze</option>
-              </select>
-            </label>
-            <label class="checkin-consent">
-              <input id="cityfeed-consent" type="checkbox" required>
-              <span id="cityfeed-consent-label">I agree to publish this observation and my city name on Kohra’s public city feed for 24 hours.</span>
-            </label>
-            <button type="submit" id="cityfeed-submit" class="primary" disabled>Post to city feed</button>
-          </form>
-          <p id="cityfeed-status" class="note" role="status" aria-live="polite" tabindex="-1"></p>
-          <h4 id="cityfeed-list-title">Last 24 hours · resident-reported</h4>
-          <p id="cityfeed-empty" class="note">No resident observations for this city in the last 24 hours.</p>
-          <ul id="cityfeed-list" class="checkin-feed cityfeed-list" aria-labelledby="cityfeed-list-title"></ul>
-          <button type="button" id="cityfeed-refresh" class="ghost dark-ghost">Refresh city feed</button>
-        </div>
+        </details>
       </section>
 
       <section aria-labelledby="h-plan">
@@ -260,7 +265,7 @@
           </fieldset>
           <div class="form-submit-row">
             <button type="submit" class="primary" id="plan-btn">Write my plan</button>
-            <p class="note privacy-note" id="ai-privacy">Requesting an AI plan or answer sends this location, your selected household profile, and your typed or voice-transcribed question to the configured AI provider (and to a backup provider if failover is enabled). Browser voice input uses your browser’s speech service.</p>
+            <p class="note privacy-note" id="ai-privacy">Your plan uses your answers above. No name or account needed.</p>
           </div>
         </form>
         <div id="plan-out" class="plan" aria-live="polite"></div>
@@ -268,7 +273,7 @@
 
       <section aria-labelledby="h-home">
         <h2 id="h-home">Inside your home</h2>
-        <p class="lede" id="home-lede">Modelled steady-state estimate for one room using current outdoor PM2.5 (not a sensor inside your home).</p>
+        <p class="lede" id="home-lede">How dirty the air in one room probably is, and what helps most. An estimate, not a reading from your home.</p>
         <form id="indoor" class="indoor-form">
           <div class="form-grid">
             <label class="field">
@@ -285,11 +290,11 @@
         <ul class="legend indoor-key" aria-label="Indoor bar key">
           <li><span class="swatch swatch-out"></span>Outdoor smog leaking in</li>
           <li><span class="swatch swatch-in"></span>Indoor burning / smoke</li>
-          <li><span class="swatch who-swatch"></span>WHO 24h 15 µg/m³ guideline</li>
+          <li><span class="swatch who-swatch"></span>WHO safe limit (15 µg/m³)</li>
         </ul>
         <ul id="indoor-out" class="bars" aria-live="polite"></ul>
         <p class="note" id="indoor-source-note" hidden></p>
-        <p class="note">These are modelled estimates for one room, not readings from your home. A DIY filter is a box fan with a MERV-13 or HEPA filter taped to its back. It costs a fraction of a purifier and runs on a fan’s power.</p>
+        <p class="note" id="diy-note">Home-made fan filter: tape a MERV-13 or HEPA filter to the back of a box fan. It costs far less than a purifier.</p>
         <details class="estimate-details">
           <summary id="indoor-method-title">How this room estimate is calculated</summary>
           <p id="indoor-method-copy">A steady-state mass-balance model combines outdoor particle infiltration and selected indoor sources, then accounts for ventilation, deposition, room volume, and filter CADR. Defaults: particle penetration 0.8, deposition 0.2 per hour, windows shut 0.7 air changes/hour, windows open 4 air changes/hour, and DIY filter CADR 250 m³/hour. Source rates are approximate; results are not measurements.</p>
@@ -313,9 +318,9 @@
             <input type="number" name="km" min="0.5" max="100" step="0.5" placeholder="e.g. 8" inputmode="decimal">
           </label>
         </form>
-        <p class="lede" id="travel-empty" hidden>Enter how far you travel each way to see approximate Indian-city mode comparison estimates.</p>
+        <p class="lede" id="travel-empty" hidden>Enter how far you travel each way to compare.</p>
         <dl id="travel-out" class="impact" aria-live="polite" hidden></dl>
-        <p class="note">Estimates use approximate, rounded Indian-city emission factors (not city-specific measurements; listed in the README). PM2.5 is what your neighbours breathe; CO₂ is the climate cost.</p>
+        <p class="note" id="travel-note">Rough numbers for typical Indian-city vehicles. PM2.5 is the smoke your neighbours breathe; CO₂ warms the climate.</p>
         <details class="estimate-details">
           <summary id="travel-method-title">How commute estimates are calculated</summary>
           <p id="travel-method-copy">Mode factors are per passenger-kilometre estimates for CO₂, PM2.5, speed, and in-vehicle exposure. Monthly totals assume 22 workdays and two one-way trips per day. They are rounded South Asian factors, not measurements for your route; personal dose is a separate per-trip estimate.</p>
@@ -324,7 +329,7 @@
 
       <section aria-labelledby="h-ask">
         <h2 id="h-ask">Ask about your air</h2>
-        <p class="note" id="ai-safety-note">Kohra blocks common unsafe advice patterns, but language checks cannot prove that every AI response is safe or medically correct. For outdoor safety, the rule-based guidance takes priority.</p>
+        <p class="note" id="ai-safety-note">Answers come from AI and can be wrong. Not medical advice.</p>
         <p class="note" id="ask-status" hidden></p>
         <div id="ask-chips" class="ask-chips" aria-label="Suggested questions"></div>
         <div id="chat" class="chat" aria-live="polite"></div>
@@ -339,7 +344,7 @@
   </main>
 
   <footer class="foot">
-    <p>Air and weather data: <a href="https://open-meteo.com/" rel="noopener">Open-Meteo</a> (Copernicus CAMS). These are regional model estimates (~10–45 km) and shareable household/community summaries—not a street-level or neighbourhood sensor unless an OpenAQ monitor is explicitly shown. Kohra is not medical advice; follow your doctor and local advisories.</p>
+    <p id="foot-copy">Forecast: <a href="https://open-meteo.com/" rel="noopener">Open-Meteo</a> (Copernicus CAMS). Monitors: <a href="https://openaq.org/" rel="noopener">OpenAQ</a>. Numbers cover your area, not your exact street. Not medical advice; follow your doctor and local alerts.</p>
     <p id="updated"></p>
   </footer>
 </body>

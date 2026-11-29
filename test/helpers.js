@@ -27,6 +27,7 @@ export function stubFetch({ aq, wx }, gemini) {
     const u = String(url);
     if (u.includes('air-quality-api')) return json(aq);
     if (u.includes('api.open-meteo.com/v1/forecast')) return json(wx);
+    if (u.includes('nominatim.openstreetmap.org/reverse')) return json({ address: { suburb: 'Lajpat Nagar', city: 'New Delhi', country_code: 'in' } });
     if (u.includes('geocoding-api')) return json({ results: [{ name: 'Delhi', admin1: 'Delhi', country: 'India', country_code: 'IN', latitude: 28.65, longitude: 77.23 }] });
     if (u.includes('generativelanguage')) return gemini ? json(gemini(JSON.parse(opts.body))) : json({}, 500);
     if (u.includes('api.groq.com/openai/v1/chat/completions')) {

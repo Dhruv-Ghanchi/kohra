@@ -23,6 +23,20 @@
 - Still needs people: the 1-week real pilot (PILOT_KIT.md) and the manual NVDA/Narrator pass.
 
 ## 2026-11-30
-- Live manual test of getkohra.vercel.app by the project owner: DONE (self-reported by the owner; no written findings recorded).
+- Live manual test of getkohra.vercel.app by the project owner: DONE. The owner reported these findings:
+  - Too cluttered on mobile.
+  - Unclear what to do, and what PM2.5, AQI and "least bad daylight" mean.
+  - Developer/AI notes near the plan button were useless to a resident.
+  - "Use my location" showed "Your location" instead of the place name.
+  - Fast answers, saved check-ins, keyboard navigation and Narrator all worked.
+- Fixes for those findings:
+  - The headline is now a plain action for the current air band.
+  - A "What do these numbers mean?" glossary sits under the hero (en + hi).
+  - Plain card labels: "Best / least bad time to go out" and "Smog trapped near the ground?".
+  - Server-side explanations are gone from the plan, assistant, map and pledge text.
+  - The private check-in link form is collapsed.
+  - Mobile text is larger.
+  - "Use my location" now shows the real place name through `/api/reverse`, which uses OSM Nominatim with coordinates rounded to about 1 km and a generic User-Agent.
+- The mobile hero budget at 320 px went from 520 to 580 px because the larger text needs the room (test/e2e.playwright.mjs).
 - The threshold for households with children, elderly members or a breathing condition is confirmed live: precaution above US AQI 100 (35.4 µg/m³ limit).
 - Still open: a multi-resident pilot (PILOT_KIT.md). A single owner test is not resident evidence.

@@ -5,6 +5,7 @@ import { z } from 'zod';
 const AQ_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality';
 const WX_URL = 'https://api.open-meteo.com/v1/forecast';
 const GEO_URL = 'https://geocoding-api.open-meteo.com/v1/search';
+const REVERSE_URL = 'https://nominatim.openstreetmap.org/reverse';
 const OPENAQ_URL = 'https://api.openaq.org/v3/locations';
 const TTL_MS = 10 * 60 * 1000; // CAMS updates hourly; 10 min cache is plenty
 const MAX_ENTRIES = 300;
@@ -272,7 +273,31 @@ export function createDataSource(fetchImpl = fetch, { openaqKey = '', stationTim
     }));
   }
 
-  return { conditions, geocode };
+  const reverseCache = new Map();
+  /** Coordinates -> short place name via OSM Nominatim (city-level, ~1 km rounding). Never throws. */
+  async function reverse(lat, lon) {
+    const key = `${lat.toFixed(2)},${lon.toFixed(2)}`;
+    if (reverseCache.has(key)) return reverseCache.get(key);
+    let out = { name: null, countryCode: '' };
+    try {
+      const json = await getJson(
+        `${REVERSE_URL}?format=jsonv2&lat=${lat.toFixed(2)}&lon=${lon.toFixed(2)}&zoom=14&accept-language=en`,
+        { 'user-agent': 'Kohra air-quality app (https://getkohra.vercel.app)' },
+      );
+      const a = json?.address ?? {};
+      const city = a.city || a.town || a.village || a.municipality || a.county || a.state_district || a.state || '';
+      const local = a.suburb || a.neighbourhood || a.city_district || a.quarter || '';
+      const name = [local, city].filter(Boolean).filter((x, i, arr) => arr.indexOf(x) === i).join(', ');
+      out = { name: name ? name.replace(/[\u0000-\u001f\u007f<>]/g, ' ').trim().slice(0, 60) : null, countryCode: String(a.country_code || '').toUpperCase().slice(0, 2) };
+      if (reverseCache.size >= MAX_ENTRIES) reverseCache.delete(reverseCache.keys().next().value);
+      reverseCache.set(key, out);
+    } catch (err) {
+      console.error('[reverse] lookup failed:', err.message);
+    }
+    return out;
+  }
+
+  return { conditions, geocode, reverse };
 }
 
 /** Joins the two hourly series on their shared local timestamps. */

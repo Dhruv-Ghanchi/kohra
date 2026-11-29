@@ -14,7 +14,7 @@ const analysis = {
 
 test('outdoor safety questions use fixed rule-based guidance when forecast precautions are active', () => {
   const answer = ruleBasedOutdoorAnswer('Can my children go for a walk and play outdoors today?', analysis);
-  assert.match(answer, /Rule-based outdoor guidance/);
+  assert.match(answer, /not healthy for time outside/);
   assert.match(answer, /15:00 today at 63\.1 µg\/m³, still above the 35\.4 µg\/m³/);
   assert.match(answer, /Do not schedule outdoor play, walks, or exercise/);
   assert.equal(contradictoryHealthAdvice(answer, { outdoorUnhealthy: true, usAqi: 180 }), false);

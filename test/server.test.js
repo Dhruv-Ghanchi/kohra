@@ -88,6 +88,34 @@ test('geocode returns trimmed results', async () => {
   assert.deepEqual(r.results[0], { name: 'Delhi', region: 'Delhi, India', lat: 28.65, lon: 77.23, countryCode: 'IN' });
 });
 
+test('reverse geocode turns coordinates into a place name at ~1 km precision', async () => {
+  const fetchImpl = stubFetch(data);
+  const srv = await serve({}, fetchImpl);
+  try {
+    const r = await (await fetch(`${srv.base}/api/reverse?lat=28.56789&lon=77.24321`)).json();
+    assert.deepEqual(r, { name: 'Lajpat Nagar, New Delhi', countryCode: 'IN' });
+    const call = fetchImpl.calls.find((c) => c.url.includes('nominatim'));
+    assert.match(call.url, /lat=28\.57&lon=77\.24/, 'coordinates are rounded before leaving the server');
+    assert.match(call.opts.headers['user-agent'], /^Kohra air-quality app/);
+    await fetch(`${srv.base}/api/reverse?lat=28.56789&lon=77.24321`);
+    assert.equal(fetchImpl.calls.filter((c) => c.url.includes('nominatim')).length, 1, 'repeat lookups are cached');
+    assert.equal((await fetch(`${srv.base}/api/reverse?lat=999&lon=0`)).status, 400);
+  } finally {
+    srv.server.close();
+  }
+});
+
+test('reverse geocode failure returns a null name instead of an error', async () => {
+  const srv = await serve({}, async () => ({ ok: false, status: 503, json: async () => ({}) }));
+  try {
+    const res = await fetch(`${srv.base}/api/reverse?lat=28.6&lon=77.2`);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { name: null, countryCode: '' });
+  } finally {
+    srv.server.close();
+  }
+});
+
 test('plan falls back to rules when no API key is set', async () => {
   const r = await (await post(noAi.base, '/api/plan', { lat: 28.6, lon: 77.2, profile: { kids: true } })).json();
   assert.equal(r.ai, false);
@@ -120,7 +148,7 @@ test('outdoor safety questions use fixed guidance without calling the model', as
     const result = await response.json();
     assert.equal(response.status, 200);
     assert.equal(result.provider, 'rules');
-    assert.match(result.answer, /Rule-based outdoor guidance/);
+    assert.match(result.answer, /not healthy for time outside/);
     assert.match(result.answer, /Do not schedule outdoor play/);
     assert.equal(fetchImpl.calls.some((call) => call.url.includes('generativelanguage')), false);
 
@@ -130,7 +158,7 @@ test('outdoor safety questions use fixed guidance without calling the model', as
     const body = await stream.text();
     assert.equal(stream.status, 200);
     assert.match(body, /event: done/);
-    assert.match(body, /Rule-based outdoor guidance/);
+    assert.match(body, /not healthy for time outside/);
   } finally {
     srv.server.close();
   }

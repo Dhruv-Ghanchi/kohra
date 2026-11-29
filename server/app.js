@@ -94,6 +94,11 @@ export function createApp({ env = process.env, fetchImpl = fetch, stationTimeout
       return { results: await data.geocode(q) };
     },
 
+    'GET /api/reverse': async ({ query }) => {
+      const { lat, lon } = v.coords(query.get('lat'), query.get('lon'));
+      return data.reverse(lat, lon);
+    },
+
     'GET /api/conditions': async ({ query }) => {
       const { lat, lon } = v.coords(query.get('lat'), query.get('lon'));
       return load(lat, lon, query.get('name'), query.get('countryCode'));

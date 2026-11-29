@@ -92,11 +92,11 @@ test('an unhealthy best window is not presented as a good or safe time to go out
   const a = e.analyze(cond, { kids: true });
   assert.equal(a.outdoorUnhealthy, true);
   assert.equal(a.walkSaving, null);
-  assert.match(a.actions[0].text, /^Avoid outdoor exercise/);
-  assert.ok(!a.actions.some((x) => x.text.startsWith('Best estimated daylight window')));
+  assert.match(a.actions[0].text, /^Skip outdoor exercise/);
+  assert.ok(!a.actions.some((x) => x.text.startsWith('Best time to go out')));
   const clean = normalize(...Object.values(upstream({ pm: () => 8 })), 'Clean');
   clean.nowIdx = 30;
-  assert.ok(e.analyze(clean, {}).actions.some((x) => x.text.startsWith('Best estimated daylight window')));
+  assert.ok(e.analyze(clean, {}).actions.some((x) => x.text.startsWith('Best time to go out')));
 });
 
 test('transport factors are limited to South Asia', () => {
@@ -116,9 +116,9 @@ test('share text never calls an unhealthy outdoor window clean or safe', () => {
     outdoor: { best: { t: '2026-11-29T14:00' } },
     outdoorUnhealthy: true,
   };
-  assert.equal(e.outdoorShareText(analysis), ' Least bad estimated daylight window (above EPA 24h reference level): 14:00 today.');
+  assert.equal(e.outdoorShareText(analysis), ' Least bad time to go out (still unhealthy): 14:00 today.');
   analysis.outdoorUnhealthy = false;
-  assert.equal(e.outdoorShareText(analysis), ' Best estimated daylight window: 14:00 today.');
+  assert.equal(e.outdoorShareText(analysis), ' Best time to go out: 14:00 today.');
   analysis.outdoor = null;
   assert.equal(e.outdoorShareText(analysis), '');
 });
@@ -151,8 +151,8 @@ test('coal heater plan matches selected room volume and transport copy notes app
   cond.countryCode = 'IN';
   const a = e.analyze(cond, { heating: 'coal', volume: 60, commute: 'car', commuteKm: 8 });
   assert.match(a.actions.find((x) => x.cat === 'home').why, /60 m³/);
-  assert.match(a.actions.find((x) => x.cat === 'travel').why, /approximate Indian-city emission factors/i);
-  assert.match(a.actions.find((x) => x.cat === 'travel').why, /per month/i);
+  assert.match(a.actions.find((x) => x.cat === 'travel').why, /typical Indian-city vehicles/i);
+  assert.match(a.actions.find((x) => x.cat === 'travel').why, /a month/i);
 });
 
 test('indoorComponents separates outdoor infiltration from indoor smoke sources', () => {
@@ -212,7 +212,7 @@ test('fresh ground monitors above the limit override a low regional model (Benga
   const a = e.analyze(cond, {});
   assert.equal(a.outdoorUnhealthy, true);
   assert.equal(a.groundOverride.medianPm25, 93.5);
-  assert.match(a.actions[0].why, /Local monitors read higher/);
+  assert.match(a.actions[0].why, /nearby air monitors read .* worse than the forecast/);
 
   cond.stations = { available: true, coverage: 'live', items: items.slice(0, 1) };
   const single = e.analyze(cond, {});

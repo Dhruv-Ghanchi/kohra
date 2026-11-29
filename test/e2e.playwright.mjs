@@ -46,7 +46,8 @@ const mapModuleRequests = [];
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
 try {
-  const ctx = await browser.newContext({ viewport: { width: 1366, height: 800 } });
+  // reducedMotion stops axe from sampling colour transitions mid-fade (a 0.15s pill fade flaked once).
+  const ctx = await browser.newContext({ viewport: { width: 1366, height: 800 }, reducedMotion: 'reduce' });
   const page = await ctx.newPage();
   await page.addInitScript(() => {
     window.__vitals = { fcp: null, lcp: null, cls: 0 };
@@ -103,7 +104,7 @@ try {
 
   // Chart metric switches + 48h toggle + roving tabindex bar scrubbing
   await page.locator('#met-lid').click();
-  assert.match(await page.locator('#chart-legend').textContent(), /Mixing layer/);
+  assert.match(await page.locator('#chart-legend').textContent(), /Air layer height/);
   await page.locator('#win-48').click();
   assert.equal(await page.locator('#h-day').textContent(), 'The next 48 hours');
   assert.equal(await page.locator('#hour-table tbody tr').count(), 48, '48h toggle shows full 48 forecast hours');
@@ -125,6 +126,7 @@ try {
   // Community RWA/School switcher + Hindi toggle + Indoor + Travel
   await page.locator('#comm-school').click();
   assert.match(await page.locator('#comm-bulletin').textContent(), /School air advisory/);
+  await page.locator('#checkin-summary').click();
   await page.locator('#checkin-form').scrollIntoViewIfNeeded();
   assert.equal(await page.locator('#checkin-create').isDisabled(), true, 'check-in creation requires explicit consent');
   await page.locator('#checkin-consent').check();
@@ -198,7 +200,9 @@ try {
       heroH: document.querySelector('.hero').getBoundingClientRect().height,
     }));
     assert.ok(metrics.scrollW <= metrics.innerW, `no horizontal overflow at ${w}px (${metrics.scrollW} <= ${metrics.innerW})`);
-    if (w === 320) assert.ok(metrics.heroH < 520, `mobile hero compact (${metrics.heroH} < 520)`);
+    // 580 px at 320 px wide: the hero carries the plain-language advice, the cigarette line, three readable
+    // cards (owner test 2026-11-30 found the old 0.68rem text too cramped), a pinned-city chip and a status line.
+    if (w === 320) assert.ok(metrics.heroH < 580, `mobile hero compact (${metrics.heroH} < 580)`);
   }
 
   await page.setViewportSize({ width: 1366, height: 800 });

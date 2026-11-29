@@ -155,7 +155,7 @@ try {
 
     // Hindi labels apply to the feed too.
     await page.locator('#lang-toggle').click();
-    assert.match(await page.locator('#cityfeed-title').textContent(), /शहर फ़ीड/);
+    assert.match(await page.locator('#cityfeed-title').textContent(), /आपके शहर में/);
     await page.locator('#lang-toggle').click();
     results.cityFeed = 'ok';
     results.focus = 'ok';

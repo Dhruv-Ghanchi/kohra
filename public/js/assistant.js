@@ -13,8 +13,8 @@ export function syncAiUi() {
     askStatus.hidden = false;
     const ruleOutdoorAvailable = Boolean(state.analysis?.outdoorUnhealthy || state.analysis?.tomorrowOutdoorUnhealthy);
     askStatus.textContent = ruleOutdoorAvailable
-      ? `${state.aiMessage || 'AI assistant is unavailable.'} Outdoor safety questions can still receive rule-based guidance.`
-      : state.aiMessage || 'AI assistant is currently unavailable. Use the live forecast, rule plan, and room calculator above.';
+      ? 'AI answers are unavailable right now. Questions about going outside still get Kohra’s built-in safety advice.'
+      : 'AI answers are unavailable right now. The forecast, plan and room check above still work.';
     question.disabled = !ruleOutdoorAvailable;
     askBtn.disabled = !ruleOutdoorAvailable;
   } else {
@@ -33,12 +33,10 @@ export async function checkAiHealth() {
     const name = aiLabel();
     if (!res.ai) {
       state.aiAvailable = false;
-      state.aiMessage = 'No GenAI provider is configured on this server (set GEMINI_API_KEY or GROQ_API_KEY), so Kohra is running in rules-only mode.';
+      state.aiMessage = 'AI is not set up on this server.';
     } else if (res.aiStatus?.lastCall && res.aiStatus.lastCall !== 'ok' && res.aiStatus.lastCall !== 'untested') {
       state.aiAvailable = false;
-      state.aiMessage = res.aiStatus.lastDetail
-        ? `${name} is currently unavailable (${res.aiStatus.lastCall}): ${res.aiStatus.lastDetail}`
-        : `${name} is currently unavailable (${res.aiStatus.lastCall}). Rules-based guidance remains active.`;
+      state.aiMessage = `${name} is unavailable right now.`;
     } else {
       state.aiAvailable = true;
       state.aiMessage = '';
@@ -61,13 +59,13 @@ export function initVoice() {
     rec.interimResults = false;
     rec.maxAlternatives = 1;
     micBtn.disabled = true;
-    status('Listening for your air-quality question…');
+    status('Listening… ask your question.');
     rec.onresult = (ev) => {
       const spoken = ev.results?.[0]?.[0]?.transcript;
       if (spoken) $('#question').value = spoken;
       status('');
     };
-    rec.onerror = () => status('Voice capture unavailable; type your question instead.');
+    rec.onerror = () => status('Could not hear you. Please type your question.');
     rec.onend = () => { micBtn.disabled = false; };
     rec.start();
   });
@@ -90,9 +88,9 @@ export function renderAskChips() {
       ? 'Can my children play or walk outside today?'
       : 'Can my children play or walk outside tomorrow?']
     : [
-      a.outdoorUnhealthy ? 'Is a 15-minute outdoor errand okay with an N95?' : `What makes ${a.outdoor ? when(a.outdoor.best.t, a.nowT) : 'tomorrow'} better for going out?`,
-      a.lids.length ? `What does the ${when(a.lids[0].from, a.nowT)} smog lid mean for my family?` : 'When should we briefly open windows for fresh air?',
-      'Is a DIY box-fan filter enough for our room right now?',
+      a.outdoorUnhealthy ? 'Is a 15-minute errand okay with an N95 mask?' : `Why is ${a.outdoor ? when(a.outdoor.best.t, a.nowT) : 'tomorrow'} better for going out?`,
+      a.lids.length ? `Smog gets trapped from ${when(a.lids[0].from, a.nowT)}. What should my family do?` : 'When should we briefly open windows for fresh air?',
+      'Is a home-made fan filter enough for our room?',
     ];
   wrap.replaceChildren(...suggestions.map((q) => {
     const b = h('button', { type: 'button', class: 'ask-chip' }, q);
@@ -108,7 +106,7 @@ export async function ask() {
   const chat = $('#chat');
   chat.append(h('p', { class: 'msg me' }, q));
   input.value = '';
-  const pending = h('p', { class: 'msg bot' }, 'Thinking with today’s numbers…');
+  const pending = h('p', { class: 'msg bot' }, 'Checking today’s air…');
   chat.append(pending);
   try {
     const res = await fetch('/api/ask/stream', {

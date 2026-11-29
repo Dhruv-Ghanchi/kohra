@@ -44,7 +44,7 @@ export function updateHourReadout(hrs, idx, a, el) {
     x.pm10 == null ? null : `PM10 ${formatPm(x.pm10)}`,
     x.no2 == null ? null : `NO₂ ${formatPm(x.no2)}`,
     x.wind == null ? null : `Wind ${fmt(x.wind, 1)} m/s${dir ? ` ${dir}` : ''}`,
-    x.blh == null ? null : `Mixing ${fmt(x.blh)} m`,
+    x.blh == null ? null : `Air layer ${fmt(x.blh)} m`,
     x.rh == null ? null : `RH ${fmt(x.rh)}%`,
     lid ? 'Smog-trapping lid' : null,
   ].filter(Boolean);
@@ -68,9 +68,9 @@ function renderLegend(metric, el) {
     );
   } else {
     el.replaceChildren(
-      h('li', {}, h('span', { class: 'swatch', style: 'background:var(--lichen)' }), 'Mixing layer height (m)'),
+      h('li', {}, h('span', { class: 'swatch', style: 'background:var(--lichen)' }), 'Air layer height (m): lower means smoke stays near the ground'),
       h('li', {}, h('span', { class: 'swatch', style: 'background:var(--sodium)' }), 'Wind speed (m/s line)'),
-      h('li', {}, h('span', { class: 'swatch lid-swatch' }), 'Shallow <400 m & calm <2 m/s'),
+      h('li', {}, h('span', { class: 'swatch lid-swatch' }), 'Smog trapped (calm, low air layer)'),
     );
   }
 }
@@ -167,7 +167,7 @@ export function renderDayChart({ c, a, chartHours, chartMetric, selectedIdx, usu
             ? 'var(--b-usg)'
             : (x.blh < 400 ? '#84375a' : '#4f6b45');
       const metricLabel = chartMetric === 'lid'
-        ? `Mixing ${fmt(val)} m`
+        ? `Air layer ${fmt(val)} m`
         : chartMetric === 'aqi'
           ? `US AQI ${fmt(val)}`
           : `${fmt(val)} µg/m³`;
@@ -241,24 +241,26 @@ export function renderDayChart({ c, a, chartHours, chartMetric, selectedIdx, usu
   updateHourReadout(hrs, safeSel, a, dom.readout);
 
   const lidTxt = a.lids.length
-    ? `The dark strip marks ${a.lids.reduce((s, l) => s + l.hours, 0)} hours when calm wind and a shallow mixing layer trap elevated PM2.5 near the ground.`
-    : 'No smog-trapping inversion is forecast in the next 24 hours.';
-  dom.title.textContent = `Open-Meteo / CAMS hourly API forecast series (global CAMS ~40–45 km, 3-hourly native) for ${c.place}, from ${when(hrs[0].t, a.nowT)}. Peak PM2.5 ${formatPm(a.peak.pm25)} µg/m³ at ${when(a.peak.t, a.nowT)}. ${lidTxt}`;
+    ? `The dark strip marks ${a.lids.reduce((s, l) => s + l.hours, 0)} hours when still air traps smoke near the ground.`
+    : 'No trapped-smog hours are forecast.';
+  dom.title.textContent = `Hourly forecast for ${c.place} from ${when(hrs[0].t, a.nowT)}. Worst hour: ${when(a.peak.t, a.nowT)} at ${formatPm(a.peak.pm25)} µg/m³ PM2.5. ${lidTxt}`;
   dom.dayLede.textContent = a.outdoor
-    ? `The ${a.outdoorUnhealthy ? 'least bad estimated' : 'best estimated'} daylight stretch today is ${when(a.outdoor.best.t, a.nowT)} at about ${formatPm(a.outdoor.best.avg)} µg/m³${a.outdoorUnhealthy ? ' (exceeds the EPA 24h reference concentration)' : ''}. The worst is ${when(a.outdoor.worst.t, a.nowT)} at ${formatPm(a.outdoor.worst.avg)}.`
-    : 'There is no daylight left in today’s window.';
+    ? (a.outdoorUnhealthy
+      ? `The air is bad all day. If you must go out, ${when(a.outdoor.best.t, a.nowT)} is the least bad time (about ${formatPm(a.outdoor.best.avg)} µg/m³). Avoid ${when(a.outdoor.worst.t, a.nowT)} (${formatPm(a.outdoor.worst.avg)}).`
+      : `Best time to be outside: ${when(a.outdoor.best.t, a.nowT)} (about ${formatPm(a.outdoor.best.avg)} µg/m³). Worst: ${when(a.outdoor.worst.t, a.nowT)} (${formatPm(a.outdoor.worst.avg)}).`)
+    : 'No daylight hours left today.';
 
   if (a.tomorrowOutdoor) {
     dom.tomorrowLede.hidden = false;
     dom.tomorrowLede.textContent = a.tomorrowOutdoorUnhealthy
-      ? `Tomorrow’s least bad estimated daylight stretch: ${when(a.tomorrowOutdoor.best.t, a.nowT)} (≈${formatPm(a.tomorrowOutdoor.best.avg)} µg/m³, above the EPA 24h reference level).`
-      : `Tomorrow’s best estimated daylight stretch: ${when(a.tomorrowOutdoor.best.t, a.nowT)} (≈${formatPm(a.tomorrowOutdoor.best.avg)} µg/m³).`;
+      ? `Tomorrow’s least bad time: ${when(a.tomorrowOutdoor.best.t, a.nowT)} (about ${formatPm(a.tomorrowOutdoor.best.avg)} µg/m³, still unhealthy).`
+      : `Tomorrow’s best time: ${when(a.tomorrowOutdoor.best.t, a.nowT)} (about ${formatPm(a.tomorrowOutdoor.best.avg)} µg/m³).`;
   } else {
     dom.tomorrowLede.hidden = true;
   }
 
   dom.table.replaceChildren(
-    h('thead', {}, h('tr', {}, ['Time', 'PM2.5', 'US AQI', 'PM10', 'NO₂', 'Wind m/s', 'Mixing m', 'RH %', 'Temp °C'].map((t) => h('th', { scope: 'col' }, t)))),
+    h('thead', {}, h('tr', {}, ['Time', 'PM2.5', 'US AQI', 'PM10', 'NO₂', 'Wind m/s', 'Air layer m', 'RH %', 'Temp °C'].map((t) => h('th', { scope: 'col' }, t)))),
     h('tbody', {}, hrs.map((x) => h('tr', {},
       h('th', { scope: 'row' }, when(x.t, a.nowT)),
       h('td', {}, formatPm(x.pm25)), h('td', {}, fmt(x.aqi)), h('td', {}, formatPm(x.pm10)),

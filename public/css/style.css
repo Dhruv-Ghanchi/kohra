@@ -133,15 +133,28 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .saved-chip[aria-current="true"] { background: var(--sodium); color: var(--soot); border-color: var(--sodium); font-weight: 700; }
 .place { margin: 0 0 .45rem; font: 600 var(--step-1)/1.2 var(--display); color: var(--paper); }
 h1 {
-  margin: 0; font: 800 var(--step-4)/1.03 var(--display); letter-spacing: -.035em;
-  max-width: 19ch; text-wrap: balance;
+  margin: 0; font: 800 clamp(1.9rem, 4vw, 3.1rem)/1.08 var(--display); letter-spacing: -.03em;
+  max-width: 24ch; text-wrap: balance;
 }
 .num { font-variation-settings: 'opsz' 96; color: var(--sodium); font-variant-numeric: tabular-nums; }
 .quick-cities { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: 1.1rem; }
 .quick-cities[hidden] { display: none; }
 .quick-label { color: #dcdbd0; font-size: .95rem; margin-right: .2rem; }
 .quick-city { padding: .35rem .85rem; min-height: 36px; font-size: .95rem; }
-.caveat { margin: .65rem 0 0; max-width: 66ch; font-size: .92rem; color: #dcdbd0; }
+.caveat { margin: .65rem 0 0; max-width: 66ch; font-size: 1rem; color: #dcdbd0; }
+.caveat[hidden] { display: none; }
+
+/* Plain-language glossary under the hero numbers */
+.glossary { margin-top: .9rem; max-width: 70ch; color: #dcdbd0; }
+.glossary[hidden] { display: none; }
+.glossary summary { width: fit-content; min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; color: var(--paper); text-decoration: underline; text-underline-offset: 3px; }
+.glossary summary:focus-visible { outline: 3px solid var(--sodium); outline-offset: 2px; }
+.glossary dl { margin: .3rem 0 0; padding: .75rem 1rem; background: rgb(35 39 31 / .82); border: 1px solid rgb(230 230 221 / .24); border-radius: 12px; }
+.glossary dt { font-weight: 700; color: var(--paper); margin-top: .6rem; }
+.glossary dt:first-child { margin-top: 0; }
+.glossary dd { margin: .15rem 0 0; line-height: 1.45; font-size: .95rem; }
+.community-checkins > summary { width: fit-content; min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.community-checkins > summary:focus-visible { outline: 3px solid var(--sodium); outline-offset: 2px; }
 
 /* 3-beat hero decision strip */
 .beats {
@@ -444,19 +457,23 @@ select, input[type="number"], .ask input {
   .saved-bar { margin-bottom: .3rem; gap: .3rem; }
   .saved-chip { padding: .15rem .55rem; font-size: .78rem; }
   .place { font-size: .9rem; margin-bottom: .15rem; }
-  h1 { font-size: clamp(1.22rem, 5vw, 1.5rem); line-height: 1.05; }
+  h1 { font-size: clamp(1.15rem, 5.4vw, 1.6rem); line-height: 1.15; max-width: none; }
   .quick-cities { margin-top: .45rem; gap: .35rem; }
-  .caveat { margin-top: .22rem; font-size: .75rem; line-height: 1.24; }
-  .beats { grid-template-columns: 1fr; gap: .28rem; margin-top: .4rem; }
+  .caveat { margin-top: .35rem; font-size: .88rem; line-height: 1.3; }
+  .glossary { margin-top: .5rem; font-size: .9rem; }
+  .glossary summary { min-height: 36px; }
+  .glossary dl { padding: .6rem .75rem; }
+  .glossary dd { font-size: .88rem; }
+  .beats { grid-template-columns: 1fr; gap: .35rem; margin-top: .5rem; }
   .beat {
-    padding: .32rem .55rem; border-radius: 10px; gap: .08rem .4rem;
+    padding: .42rem .65rem; border-radius: 10px; gap: .1rem .5rem;
     display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
   }
-  .beat-k { font-size: .68rem; }
-  .beat-v { font-size: .9rem; }
-  .beat-s { flex-basis: 100%; font-size: .75rem; line-height: 1.2; }
+  .beat-k { font-size: .72rem; }
+  .beat-v { font-size: 1rem; }
+  .beat-s { flex-basis: 100%; font-size: .8rem; line-height: 1.28; }
   .hero-meta { margin-top: .3rem; gap: .25rem; }
-  .freshness { font-size: .72rem; line-height: 1.18; }
+  .freshness { font-size: .78rem; line-height: 1.25; }
   .hero-actions { gap: .4rem; }
   #share, #pin-city { min-height: 34px; padding: .28rem .75rem; font-size: .84rem; }
   .station-note { margin-top: .35rem; font-size: .78rem; line-height: 1.25; }

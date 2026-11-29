@@ -63,8 +63,8 @@ export const when = (t, nowT) => `${t.slice(11, 16)} ${t.slice(0, 10) === nowT.s
 export function outdoorShareText(analysis) {
   if (!analysis.outdoor) return '';
   return analysis.outdoorUnhealthy
-    ? ` Least bad estimated daylight window (above EPA 24h reference level): ${when(analysis.outdoor.best.t, analysis.nowT)}.`
-    : ` Best estimated daylight window: ${when(analysis.outdoor.best.t, analysis.nowT)}.`;
+    ? ` Least bad time to go out (still unhealthy): ${when(analysis.outdoor.best.t, analysis.nowT)}.`
+    : ` Best time to go out: ${when(analysis.outdoor.best.t, analysis.nowT)}.`;
 }
 
 /** Index of the current local hour in Open-Meteo's local-time hour list (-1 if absent). */
@@ -145,10 +145,10 @@ export function indoorScenarios({ outdoor, volume, cadr, sources = [] }) {
   return [
     row('open', 'Windows open', 4),
     row('closed', 'Windows shut', 0.7),
-    row('diy', 'Shut + DIY box-fan filter', 0.7, 250),
+    row('diy', 'Windows shut + home-made fan filter', 0.7, 250),
     cadr
-      ? row('purifier', `Shut + your purifier (${cadr} m³/h)`, 0.7, cadr)
-      : row('purifier', 'Shut + a typical purifier (300 m³/h, assumed)', 0.7, 300),
+      ? row('purifier', `Windows shut + your purifier`, 0.7, cadr)
+      : row('purifier', 'Windows shut + a typical air purifier', 0.7, 300),
   ];
 }
 
@@ -309,7 +309,7 @@ export function buildClaims(a, profile = {}) {
       pcts.push(a.walkSaving.pct);
     }
     claims.outdoor_window = {
-      label: a.outdoorUnhealthy ? 'Least bad estimated daylight window (above EPA 24h reference level)' : 'Best estimated daylight window',
+      label: a.outdoorUnhealthy ? 'Least bad time to go out today (still above the safety limit)' : 'Best time to go out today',
       time: when(a.outdoor.best.t, a.nowT),
       pm25: a.outdoor.best.avg,
       unhealthy: a.outdoorUnhealthy,
@@ -321,7 +321,7 @@ export function buildClaims(a, profile = {}) {
     };
   } else if (a.tomorrowOutdoor) {
     claims.outdoor_window = {
-      label: a.tomorrowOutdoorUnhealthy ? 'Tomorrow least bad estimated daylight window (above EPA 24h reference level)' : 'Tomorrow best estimated daylight window',
+      label: a.tomorrowOutdoorUnhealthy ? 'Least bad time to go out tomorrow (still above the safety limit)' : 'Best time to go out tomorrow',
       time: when(a.tomorrowOutdoor.best.t, a.nowT),
       pm25: a.tomorrowOutdoor.best.avg,
       unhealthy: a.tomorrowOutdoorUnhealthy,
@@ -432,36 +432,36 @@ export function communityAdvisory(a, { kind = 'rwa', households = 10, profile = 
   const winObj = a.outdoor ?? a.tomorrowOutdoor;
   const winUnhealthy = a.outdoor ? a.outdoorUnhealthy : a.tomorrowOutdoorUnhealthy;
   const winTxt = winObj
-    ? `${winUnhealthy ? 'Least bad estimated daylight window (above EPA 24h reference level)' : 'Best estimated daylight window'}: ${when(winObj.best.t, a.nowT)} (~${formatPm(winObj.best.avg)} µg/m³).`
-    : 'No daylight window available in today’s forecast.';
+    ? `${winUnhealthy ? 'Least bad time outdoors (still unhealthy)' : 'Best time outdoors'}: ${when(winObj.best.t, a.nowT)} (about ${formatPm(winObj.best.avg)} µg/m³).`
+    : 'No daylight hours left in today’s forecast.';
   const stationTxt = pulse?.nearest
     ? (pulse.count >= 2
-      ? `Nearby OpenAQ monitors (${pulse.count} active): median ${formatPm(pulse.medianPm25)} µg/m³ (range ${formatPm(pulse.minPm25)}–${formatPm(pulse.maxPm25)}), nearest ${pulse.nearest.name} at ${formatPm(pulse.nearest.pm25)} µg/m³.`
-      : `Nearest OpenAQ monitor (${pulse.nearest.name}, ${pulse.nearest.distanceKm ?? '?'} km): ${formatPm(pulse.nearest.pm25)} µg/m³ PM2.5.`)
-    : 'No fresh OpenAQ ground-station reading in range; using regional CAMS estimate only.';
+      ? `${pulse.count} nearby air monitors read ${formatPm(pulse.medianPm25)} µg/m³ on average (from ${formatPm(pulse.minPm25)} to ${formatPm(pulse.maxPm25)}); nearest: ${pulse.nearest.name}, ${formatPm(pulse.nearest.pm25)} µg/m³.`
+      : `Nearest air monitor (${pulse.nearest.name}, ${pulse.nearest.distanceKm ?? '?'} km away): ${formatPm(pulse.nearest.pm25)} µg/m³.`)
+    : 'No nearby air monitor has a fresh reading, so these numbers come from the regional forecast.';
 
   const title = kind === 'school'
     ? `School air advisory · ${a.place}`
-    : `Neighbourhood / RWA air bulletin · ${a.place}`;
+    : `Air notice for residents · ${a.place}`;
 
   const bullets = kind === 'school'
     ? [
-      `Regional CAMS model: US AQI ${a.aqi ?? '–'} (${a.band.label}), PM2.5 ${formatPm(a.pm25)} µg/m³, 24h mean ${formatPm(a.pm24)} µg/m³ (${formatWhoMultiple(a.pm24)}× WHO 24h guideline).`,
+      `Air now: US AQI ${a.aqi ?? '–'} (${a.band.label}). Fine dust (PM2.5) ${formatPm(a.pm25)} µg/m³; today’s average is ${formatWhoMultiple(a.pm24)}× the WHO safe limit.`,
       stationTxt,
       winUnhealthy || (a.aqi ?? 0) > 100
-        ? 'Move PE, morning assembly and recess indoors; avoid vigorous outdoor play.'
-        : `Schedule outdoor break during ${winTxt}`,
+        ? 'Hold PE, morning assembly and recess indoors; no running games outside.'
+        : `Plan the outdoor break for the cleanest time. ${winTxt}`,
       a.lids.length
-        ? `Smog-trapping lid forecast ${when(a.lids[0].from, a.nowT)} (${a.lids[0].hours}h): keep classroom doors closed and filter indoor air.`
-        : 'Ventilate classrooms briefly only during the cleanest forecast hour.',
+        ? `Smog will be trapped near the ground from ${when(a.lids[0].from, a.nowT)} (${a.lids[0].hours}h): keep classroom doors and windows shut and run air filters.`
+        : 'Air out classrooms only briefly, during the cleanest hour.',
     ]
     : [
-      `Regional CAMS model: US AQI ${a.aqi ?? '–'} (${a.band.label}), PM2.5 ${formatPm(a.pm25)} µg/m³ (${formatWhoMultiple(a.pm24)}× WHO 24h guideline).`,
+      `Air now: US AQI ${a.aqi ?? '–'} (${a.band.label}). Fine dust (PM2.5) ${formatPm(a.pm25)} µg/m³, ${formatWhoMultiple(a.pm24)}× the WHO safe limit over the day.`,
       stationTxt,
       winTxt,
       (a.aqi ?? 0) > 100
-        ? 'Provide well-fitted N95/FFP2 masks for security, sanitation and outdoor staff; pause leaf sweeping/burning on calm hours.'
-        : 'Keep open leaf or waste burning banned—calm-wind hours trap local smoke at breathing height.',
+        ? 'Give guards, cleaners and other outdoor staff well-fitted N95 masks, and stop leaf sweeping and burning while the air is still.'
+        : 'Keep leaf and garbage burning banned: on still days the smoke stays at breathing height.',
     ];
 
   const km = Number(profile.commuteKm) > 0 && factorsCover(a.countryCode) ? Number(profile.commuteKm) : null;
@@ -567,63 +567,63 @@ export function analyze(cond, profile = {}) {
 
   if (outdoor) {
     const saving = walkSaving && walkSaving.pct > 0
-      ? ` That cuts estimated inhaled PM2.5 by ${walkSaving.pct}% versus ${walkSaving.against === 'usual' ? 'your usual time' : 'the dirtiest estimated daylight slot'}.`
+      ? ` Going then means breathing in about ${walkSaving.pct}% less smog than ${walkSaving.against === 'usual' ? 'at your usual time' : 'at the worst time of day'}.`
       : '';
     if (outdoorUnhealthy) {
-      add('outdoor', 1, `Avoid outdoor exercise today${sensitive ? ', especially for children, older adults or anyone with a breathing condition' : ''}. If you must go out, ${when(outdoor.best.t, now.t)} is the least bad estimated window (≈${outdoor.best.avg} µg/m³).`,
+      add('outdoor', 1, `Skip outdoor exercise today${sensitive ? ', especially children, older people and anyone with asthma or a heart or lung condition' : ''}. If you must go out, go around ${when(outdoor.best.t, now.t)}, when the air is least bad (about ${outdoor.best.avg} µg/m³).`,
         groundOverride
-          ? `Local monitors read higher than the regional model: ${groundOverride.count} nearby OpenAQ monitors have a median of ${formatPm(groundOverride.medianPm25)} µg/m³ versus the model's ${formatPm(groundOverride.modelPm25)} µg/m³. Kohra uses the higher reading, which is above the ${limit} µg/m³ precautionary reference—keep trips brief.`
-          : `This ${actLen}h forecast estimate exceeds the EPA 24-hour ${sensitive ? 'Moderate upper bound (35.4' : 'USG upper bound (55.4'} µg/m³), used here as a precautionary reference—keep trips brief.${saving}`, groundOverride ? { groundOverride } : {});
+          ? `${groundOverride.count} nearby air monitors read ${formatPm(groundOverride.medianPm25)} µg/m³ on average, worse than the forecast’s ${formatPm(groundOverride.modelPm25)} µg/m³. Kohra goes by the worse number, which is above the ${limit} µg/m³ safety limit, so keep trips short.`
+          : `Even the cleanest part of the day is above the ${sensitive ? '35.4' : '55.4'} µg/m³ safety limit${sensitive ? ' for sensitive people' : ''}, so keep trips short.${saving}`, groundOverride ? { groundOverride } : {});
     } else {
-      add('outdoor', 1, `Best estimated daylight window: ${when(outdoor.best.t, now.t)} (≈${outdoor.best.avg} µg/m³).`,
-        `Lowest-forecast daylight stretch in the regional CAMS model (below the ${limit} µg/m³ 24h reference level), not a guarantee of street-level air.${saving}`);
+      add('outdoor', 1, `Best time to go out: ${when(outdoor.best.t, now.t)} (about ${outdoor.best.avg} µg/m³).`,
+        `That is the cleanest daylight stretch in the forecast and below the ${limit} µg/m³ safety limit. Air on your street can still differ.${saving}`);
     }
   } else if (tomorrowOutdoor) {
     if (tomorrowOutdoorUnhealthy) {
-      add('outdoor', 1, `No daylight left today; tomorrow’s least bad estimated outdoor window is ${when(tomorrowOutdoor.best.t, now.t)} (≈${tomorrowOutdoor.best.avg} µg/m³), above the EPA 24h reference level.`,
-        `This forecast daylight estimate exceeds the EPA 24-hour reference level (${limit} µg/m³), so plan brief, low-effort trips.`);
+      add('outdoor', 1, `No daylight left today. Tomorrow, the least bad time to go out is ${when(tomorrowOutdoor.best.t, now.t)} (about ${tomorrowOutdoor.best.avg} µg/m³).`,
+        `That is still above the ${limit} µg/m³ safety limit, so keep trips short and easy.`);
     } else {
-      add('outdoor', 1, `No daylight left today; best estimated outdoor window tomorrow is ${when(tomorrowOutdoor.best.t, now.t)} (≈${tomorrowOutdoor.best.avg} µg/m³).`,
-        'Lowest-forecast daylight stretch in tomorrow’s regional CAMS model.');
+      add('outdoor', 1, `No daylight left today. Tomorrow, the best time to go out is ${when(tomorrowOutdoor.best.t, now.t)} (about ${tomorrowOutdoor.best.avg} µg/m³).`,
+        'That is the cleanest daylight stretch in tomorrow’s forecast.');
     }
   }
   if (lids.length) {
     const l = lids[0];
     const endIso = hours[l.end]?.t ?? nextHourIso(hours[l.end - 1].t);
     add('outdoor', 1, `Stay in from ${when(hours[l.start].t, now.t)} until about ${when(endIso, now.t)} if you can.`,
-      'The mixing layer drops under 400 m with near-calm wind (<2 m/s), trapping elevated PM2.5 at breathing height.');
+      'The wind drops and a low layer of air acts like a lid, holding smoke near the ground where you breathe.');
   }
   if (vent) {
     add('indoor', 2, `If you need to air the house, do it for 10–15 minutes around ${when(vent.best.t, now.t)}.`,
       vent.best.avg > limit
-        ? `That is the lowest-forecast hour (≈${vent.best.avg} µg/m³) but still exceeds the EPA 24h ${sensitive ? 'Moderate upper bound' : 'USG upper bound'} (${limit} µg/m³), so only air out to clear cooking fumes, then shut windows and run a filter.`
-        : `Outdoor PM2.5 is forecast lowest then (≈${vent.best.avg} µg/m³), so you clear indoor fumes without pulling in peak smog.`);
+        ? `That is the cleanest hour (about ${vent.best.avg} µg/m³), but still above the ${limit} µg/m³ safety limit, so only air out to clear cooking smoke, then shut the windows and run a filter.`
+        : `Outdoor air is cleanest then (about ${vent.best.avg} µg/m³), so you clear cooking smoke without letting in the worst smog.`);
   }
   if (b.max > 100 || (sensitive && b.max > 50)) {
     add('outdoor', sensitive ? 1 : 2, 'Wear a well-fitted N95/FFP2 outside, not a cloth or surgical mask.',
-      'A sealed N95 filters most fine particles; loose masks leak around the edges.');
+      'A tight-fitting N95 blocks most fine smoke particles; cloth and loose masks leak at the edges.');
   }
   if (profile.heating === 'coal' || profile.heating === 'wood') {
     const out = now.pm25 ?? pm24;
     const withFire = Math.round(indoorPM({ outdoor: out, volume: roomVol, cadr: roomCadr, sourceMgph: SOURCES.coal.mgph }) / 10) * 10;
     const without = Math.round(indoorPM({ outdoor: out, volume: roomVol, cadr: roomCadr }));
     add('home', 1, 'Swap the coal/wood heater for an electric heater or extra layers.',
-      `Modelled for a closed ${roomVol} m³ room, it could lift indoor PM2.5 from about ${without} to roughly ${withFire} µg/m³, and its smoke adds to the smog outside.`,
+      `In a closed ${roomVol} m³ room it could push indoor PM2.5 from about ${without} to roughly ${withFire} µg/m³, and its smoke adds to the smog outside.`,
       { pm25WithoutFire: without, pm25WithFire: withFire });
   }
   if (commuteSummary) {
     add('travel', 2, `Try the ${MODES[commuteSummary.toMode].label.toLowerCase()} instead of the ${MODES[commuteSummary.fromMode].label.toLowerCase()}.`,
-      `Using approximate Indian-city emission factors (not city-specific measurements), this avoids ${commuteSummary.pmSavedG} g of PM2.5 in your city's air and ${commuteSummary.co2SavedKg} kg of climate-warming CO₂ per month.`);
+      `Roughly, this keeps ${commuteSummary.pmSavedG} g of PM2.5 out of your city’s air and saves ${commuteSummary.co2SavedKg} kg of CO₂ a month (typical Indian-city vehicles, not your exact route).`);
   }
   if (pulse.nearest) {
     const summary = pulse.count >= 2
-      ? `Nearby OpenAQ monitors (${pulse.count} stations, median ${formatPm(pulse.medianPm25)} µg/m³, range ${formatPm(pulse.minPm25)}–${formatPm(pulse.maxPm25)}) vs CAMS model (${formatPm(pulse.camsPm25)} µg/m³).`
-      : `Nearest OpenAQ monitor (${pulse.nearest.name}): ${formatPm(pulse.nearest.pm25)} µg/m³ vs CAMS model (${formatPm(pulse.camsPm25)} µg/m³).`;
-    add('community', 3, 'Share the Community Pulse and RWA/School advisory with your building or school group, and report open garbage or leaf burning locally.',
-      `${summary} Open burning adds sharp local PM2.5 spikes on calm days.`);
+      ? `${pulse.count} nearby air monitors read ${formatPm(pulse.medianPm25)} µg/m³ on average (from ${formatPm(pulse.minPm25)} to ${formatPm(pulse.maxPm25)}); the forecast says ${formatPm(pulse.camsPm25)} µg/m³.`
+      : `The nearest air monitor (${pulse.nearest.name}) reads ${formatPm(pulse.nearest.pm25)} µg/m³; the forecast says ${formatPm(pulse.camsPm25)} µg/m³.`;
+    add('community', 3, 'Share today’s air notice (below) with your building or school group, and report open garbage or leaf burning to your local authority.',
+      `${summary} Open burning causes sudden local spikes on still days.`);
   } else {
-    add('community', 3, 'Share today’s estimated air window and RWA/School bulletin with your building or school group, and report open garbage or leaf burning locally.',
-      'Kohra shows Open-Meteo / Copernicus CAMS model estimates (~40–45 km global, 3-hourly native interpolated to hourly) rather than street-level sensors; open burning adds sharp local PM2.5 spikes at breathing height on calm days.');
+    add('community', 3, 'Share today’s air notice (below) with your building or school group, and report open garbage or leaf burning to your local authority.',
+      'Kohra’s numbers are a regional forecast, not a sensor on your street. Open burning causes sudden local spikes on still days.');
   }
 
   actions.sort((a, b2) => a.priority - b2.priority);

@@ -21,10 +21,7 @@ export function renderRulePlan(bannerMsg = null) {
   const steps = state.analysis.actions.map((x, i, arr) => ({
     when: i && arr[i - 1].priority === x.priority ? '' : label[x.priority], category: x.cat, action: x.text, impact: x.why,
   }));
-  const intro = bannerMsg
-    || (state.aiAvailable === false
-      ? state.aiMessage || 'Built from the live forecast and your answers above using Kohra’s rules engine.'
-      : `Worked out from the live forecast and your answers above. Press "${t(state.lang, 'writePlan')}" for a version explained by ${aiLabel()}.`);
+  const intro = bannerMsg || t(state.lang, state.aiAvailable === false ? 'planIntro' : 'planIntroAi');
   $('#plan-out').replaceChildren(h('p', { class: bannerMsg ? 'ai-tag' : null }, intro), stepList(steps));
 }
 
@@ -35,13 +32,15 @@ export async function writePlan() {
   try {
     const r = await api('/api/plan', { ...state.loc, name: state.loc.name, lang: state.lang, profile: readProfile() });
     if (!r.ai) {
-      // Per-request grounding/rate failures keep Q&A enabled; only show single clean banner on rule plan.
-      renderRulePlan(r.aiError ?? `${aiLabel()} is not set up on this server, so this plan comes from the built-in rules only.`);
+      // The server's aiError is for logs; users get one plain sentence.
+      const unsafe = r.analysis?.outdoorUnhealthy || r.analysis?.tomorrowOutdoorUnhealthy
+        || state.analysis?.outdoorUnhealthy || state.analysis?.tomorrowOutdoorUnhealthy;
+      renderRulePlan(t(state.lang, unsafe ? 'planRulesBanner' : 'planFallbackBanner'));
     } else {
       $('#plan-out').replaceChildren(
         h('p', {}, r.plan.summary),
         stepList(r.plan.steps),
-        h('p', { class: 'ai-tag' }, `Written by ${aiLabel(r.provider)} from live numbers & claim-verified facts.`),
+        h('p', { class: 'ai-tag' }, t(state.lang, 'planAiTag', { provider: aiLabel(r.provider) })),
       );
     }
   } catch (e) {
@@ -60,7 +59,7 @@ export function renderIndoor() {
     outdoor, volume: Number(f.get('volume')), cadr: Number(f.get('cadr')) || 0, sources: f.getAll('src'),
   });
   const rows = [
-    { label: 'Outside right now (CAMS)', pm: outdoor, fromOutdoor: outdoor, fromIndoor: 0 },
+    { label: 'Outside right now', pm: outdoor, fromOutdoor: outdoor, fromIndoor: 0 },
     ...scenarios,
   ];
   const max = Math.max(...rows.map((r) => r.pm), WHO_24H, 1);
@@ -74,8 +73,8 @@ export function renderIndoor() {
       h('div', { class: 'track', role: 'img', 'aria-label': `${r.label}: ${formatPm(r.pm)} micrograms per cubic metre` },
         h('div', { class: 'fill-out', style: `width:${outPct}%;background:var(--b-${pmBand(r.pm)})` }),
         r.fromIndoor > 0 ? h('div', { class: 'fill-in', style: `width:${inPct}%` }) : null,
-        h('span', { class: 'who-marker', style: `left:${whoPct}%`, title: 'WHO 24h 15 µg/m³ guideline' })),
-      h('span', { class: 'val' }, `${formatPm(r.pm)} µg/m³ · ${formatWhoMultiple(r.pm, WHO_24H)}× WHO 24h${r.fromIndoor > 0 ? ` (${formatPm(r.fromIndoor)} from indoor smoke)` : ''}`));
+        h('span', { class: 'who-marker', style: `left:${whoPct}%`, title: 'WHO safe limit: 15 µg/m³' })),
+      h('span', { class: 'val' }, `${formatPm(r.pm)} µg/m³ · ${formatWhoMultiple(r.pm, WHO_24H)}× WHO safe limit${r.fromIndoor > 0 ? ` (${formatPm(r.fromIndoor)} from smoke inside)` : ''}`));
   }));
 
   const open = scenarios.find((s) => s.key === 'open');
@@ -83,7 +82,7 @@ export function renderIndoor() {
   const note = $('#indoor-source-note');
   if (f.getAll('src').length && shut && open && shut.pm > open.pm) {
     note.hidden = false;
-    note.textContent = `Because an indoor smoke source is selected, shutting windows traps it indoors (${formatPm(shut.pm)} vs ${formatPm(open.pm)} µg/m³ with windows open). Turn off the source or run a filter.`;
+    note.textContent = `You have smoke inside the home, so shutting windows traps it (${formatPm(shut.pm)} vs ${formatPm(open.pm)} µg/m³ with windows open). Stop the smoke source or run a filter.`;
   } else {
     note.hidden = true;
   }
@@ -102,7 +101,7 @@ export function renderTravel() {
 
   if (!covered) {
     regionNote.hidden = false;
-    regionNote.textContent = 'Commute impact is disabled here because Kohra’s transport model uses approximate South Asian (Indian-city) emission factors. Search a supported South Asian city to enable it.';
+    regionNote.textContent = 'Commute estimates only work for South Asian cities right now.';
     emptyNote.hidden = true;
     outEl.hidden = true;
     outEl.replaceChildren();
@@ -126,9 +125,9 @@ export function renderTravel() {
   const sign = (n) => (n > 0 ? 'good' : n < 0 ? 'bad' : '');
   const item = (dt, dd, cls) => h('div', {}, h('dt', {}, dt), h('dd', { class: cls }, dd));
   outEl.replaceChildren(
-    item('CO₂ avoided each month (approx.)', `${fmt(s.co2SavedKg, 1)} kg`, sign(s.co2SavedKg)),
-    item('PM2.5 kept out of local air each month (approx.)', `${fmt(s.pmSavedG, 1)} g`, sign(s.pmSavedG)),
-    item('Smog you breathe per trip (approx.)', `${s.doseChangePct > 0 ? '+' : ''}${fmt(s.doseChangePct)}%`, sign(-s.doseChangePct)),
+    item('Less CO₂ each month', `${fmt(s.co2SavedKg, 1)} kg`, sign(s.co2SavedKg)),
+    item('Less smoke (PM2.5) in your area each month', `${fmt(s.pmSavedG, 1)} g`, sign(s.pmSavedG)),
+    item('Smog you breathe per trip', `${s.doseChangePct > 0 ? '+' : ''}${fmt(s.doseChangePct)}%`, sign(-s.doseChangePct)),
     item('Time per trip (approx.)', `${s.minutesChange > 0 ? '+' : ''}${s.minutesChange} min`, ''),
   );
 }

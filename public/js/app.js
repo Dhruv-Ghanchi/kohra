@@ -35,7 +35,6 @@ function applyLanguage() {
   $('#q').placeholder = t(l, 'searchPlaceholder');
   $('#locate').textContent = t(l, 'useLocation');
   $('#quick-label').textContent = t(l, 'tryLive');
-  $('#caveat').textContent = t(l, 'caveat');
   $('#share').textContent = t(l, 'shareBtn');
   $('#h-day').textContent = state.chartHours === 48 ? t(l, 'hDay48') : t(l, 'hDay24');
   $('#h-map').textContent = t(l, 'hMap');
@@ -79,6 +78,13 @@ function applyLanguage() {
   $('#question').placeholder = t(l, 'askPlaceholder');
   $('#ask-btn').textContent = t(l, 'askBtn');
   $('#ask-mic').textContent = t(l, 'askMic');
+  $('#checkin-summary').textContent = t(l, 'checkinSummary');
+  $('#comm-households-label').textContent = t(l, 'householdsLabel');
+  $('#diy-note').textContent = t(l, 'diyNote');
+  $('#travel-note').textContent = t(l, 'travelNote');
+  $('#share-ics').textContent = t(l, 'addCalendar');
+  $('#glossary-title').textContent = t(l, 'glossaryTitle');
+  $('#glossary-list').replaceChildren(...t(l, 'glossary').flatMap(([term, def]) => [h('dt', {}, term), h('dd', {}, def)]));
   communityCheckinUi.render();
   $('#cityfeed-title').textContent = t(l, 'cityFeedTitle');
   $('#cityfeed-explainer').textContent = t(l, 'cityFeedExplainer');
@@ -97,6 +103,10 @@ function applyLanguage() {
     $('#headline').textContent = t(l, 'initialHeadline');
   } else {
     renderSavedPlaces();
+    if (state.analysis) {
+      renderHero(state.cond, state.analysis);
+      renderRulePlan();
+    }
   }
 }
 
@@ -261,7 +271,13 @@ function initSearch() {
     if (!navigator.geolocation) return status('This browser cannot share location. Search your city instead.');
     status('Asking your browser for your location…');
     navigator.geolocation.getCurrentPosition(
-      (p) => loadPlace({ lat: +p.coords.latitude.toFixed(4), lon: +p.coords.longitude.toFixed(4), name: 'Your location' }),
+      async (p) => {
+        const lat = +p.coords.latitude.toFixed(4);
+        const lon = +p.coords.longitude.toFixed(4);
+        let place = null;
+        try { place = await api(`/api/reverse?lat=${lat}&lon=${lon}`); } catch { /* fall back to a generic label */ }
+        loadPlace({ lat, lon, name: place?.name || 'Your location', countryCode: place?.countryCode || '' });
+      },
       () => status('Location was blocked. Search your city instead.'),
       { timeout: 10000, maximumAge: 600000 },
     );
@@ -401,105 +417,105 @@ function renderAll() {
   renderIndoor();
   renderTravel();
   renderAskChips();
-  $('#updated').textContent = `Data fetched ${new Date(c.fetchedAt).toLocaleString()} for ${c.place} (${c.timezone}). Source: ${c.source}.`;
+  $('#updated').textContent = `Updated ${new Date(c.fetchedAt).toLocaleString()} · ${c.place}`;
 }
 
 function renderHero(c, a) {
-  $('#place').textContent = `${a.place}, ${hhmm(a.nowT)} local time`;
-  const n = a.cigarettes;
-  $('#headline').replaceChildren(...(
-    n >= 0.5
-      ? ['Breathing here for a day is like smoking ', h('span', { class: 'num' }, fmt(n, 1)), ` cigarette${n === 1 ? '' : 's'}.`]
-      : ['The air here is fairly clean today, under half a cigarette a day.']),
-  );
-  $('#caveat').hidden = false;
-  $('#share').hidden = false;
-
+  const l = state.lang;
   const b = a.band;
+  $('#place').textContent = `${a.place} · ${hhmm(a.nowT)} ${t(l, 'localTime')}`;
+  const adviceKey = {
+    good: 'adviceGood', moderate: 'adviceModerate', usg: 'adviceUsg',
+    unhealthy: 'adviceUnhealthy', very: 'adviceVery', hazardous: 'adviceHazardous',
+  }[b.key];
+  const mild = ['good', 'moderate', 'usg'].includes(b.key);
+  $('#headline').textContent = t(l, a.outdoorUnhealthy && mild ? 'adviceCaution' : adviceKey);
+  const n = a.cigarettes;
+  const cav = $('#caveat');
+  cav.textContent = n >= 0.5 ? t(l, 'caveat', { n: fmt(n, 1) }) : t(l, 'caveatClean');
+  cav.hidden = false;
+  $('#share').hidden = false;
+  $('#glossary').hidden = false;
+
   $('#beats').hidden = false;
   $('#beat-now').replaceChildren(
-    h('span', { class: 'beat-k' }, 'Right now (CAMS model)'),
-    h('span', { class: 'beat-v' }, h('span', { class: 'chip', 'data-band': b.key, style: `background:var(--b-${b.key})` }, `US AQI ${fmt(a.aqi)}`), ` ${b.label}`),
-    h('span', { class: 'beat-s' }, `PM2.5 ${formatPm(a.pm25)} µg/m³ · 24h mean ${formatPm(a.pm24)} (${formatWhoMultiple(a.pm24, WHO_24H)}× WHO 24h)`),
+    h('span', { class: 'beat-k' }, t(l, 'beatNow')),
+    h('span', { class: 'beat-v' }, h('span', { class: 'chip', 'data-band': b.key, style: `background:var(--b-${b.key})` }, `US AQI ${fmt(a.aqi)}`), ` ${t(l, `band_${b.key}`)}`),
+    h('span', { class: 'beat-s' }, t(l, 'fineDust', { pm: formatPm(a.pm25), x: formatWhoMultiple(a.pm24, WHO_24H) })),
   );
 
-  const winTitle = a.outdoor
-    ? (a.outdoorUnhealthy ? 'Least bad est. daylight' : 'Best est. daylight')
-    : 'Tomorrow est. daylight';
   const winObj = a.outdoor ?? a.tomorrowOutdoor;
   const winUnhealthy = a.outdoor ? a.outdoorUnhealthy : a.tomorrowOutdoorUnhealthy;
+  const winTitle = a.outdoor ? (winUnhealthy ? 'beatLeast' : 'beatBest') : 'beatTomorrow';
   $('#beat-window').replaceChildren(
-    h('span', { class: 'beat-k' }, winTitle),
-    h('span', { class: 'beat-v' }, winObj ? when(winObj.best.t, a.nowT) : 'Tomorrow morning'),
-    h('span', { class: 'beat-s' }, winObj ? `≈${formatPm(winObj.best.avg)} µg/m³${winUnhealthy ? ' · exceeds 24h limit' : ' · lowest-forecast slot'}` : 'No daylight left in today’s window'),
+    h('span', { class: 'beat-k' }, t(l, winTitle)),
+    h('span', { class: 'beat-v' }, winObj ? when(winObj.best.t, a.nowT) : t(l, 'noDaylight')),
+    h('span', { class: 'beat-s' }, winObj ? `≈${formatPm(winObj.best.avg)} µg/m³ · ${t(l, winUnhealthy ? 'stillUnhealthy' : 'cleanest')}` : ''),
   );
 
   const dir = compassLabel(a.windDir);
-  const lidText = a.lids.length
-    ? `Trapped ${when(a.lids[0].from, a.nowT)} (${a.lids[0].hours}h)`
-    : 'Clear dispersion';
+  const lid = a.lids[0];
   $('#beat-lid').replaceChildren(
-    h('span', { class: 'beat-k' }, 'Air & dispersion'),
-    h('span', { class: 'beat-v' }, lidText),
-    h('span', { class: 'beat-s' }, `Wind ${fmt(a.wind, 1)} m/s${dir ? ` ${dir}` : ''} · Mixing ${fmt(a.blh)} m${a.rh != null ? ` · RH ${fmt(a.rh)}%` : ''}`),
+    h('span', { class: 'beat-k' }, t(l, 'beatLid')),
+    h('span', { class: 'beat-v' }, lid ? t(l, 'lidYes', { when: when(lid.from, a.nowT), h: lid.hours }) : t(l, 'lidNo')),
+    h('span', { class: 'beat-s' }, lid ? t(l, 'lidYesSub') : t(l, 'windLine', { w: fmt(a.wind, 1), dir: dir ? ` ${dir}` : '' })),
   );
 
-  const pulse = a.communityPulse;
   const freshEl = $('#model-freshness');
   freshEl.hidden = false;
-  freshEl.textContent = `Open-Meteo CAMS (~40–45 km global, 3-hourly native → hourly) · Fetched ${new Date(c.fetchedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  freshEl.textContent = t(l, 'freshness', { time: new Date(c.fetchedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) });
 }
 
 function renderCommunityPulse(a) {
   const pulse = a.communityPulse;
   const el = $('#community-pulse');
   const coverageLabels = {
-    live: 'Live coverage (recent stations)',
-    partial: 'Partial coverage (some stale or unreachable)',
-    stale_only: 'Stale stations only (>24 h old)',
-    no_stations: 'No PM2.5 stations within 15 km',
-    not_configured: 'Ground-monitor key not configured',
-    error: 'Monitor service unavailable',
+    live: 'Readings from the last few hours',
+    partial: 'Some monitors did not update recently',
+    stale_only: 'Only old readings (over a day old)',
+    no_stations: 'No monitors within 15 km',
+    not_configured: 'Monitor readings are switched off here',
+    error: 'Monitor service is not responding',
   };
-  const statusLabel = coverageLabels[pulse.coverage] ?? 'Unknown coverage';
+  const statusLabel = coverageLabels[pulse.coverage] ?? '';
 
   const cards = [
     h('div', { class: 'pulse-stat' },
-      h('span', { class: 'pulse-k' }, 'Community Pulse (OpenAQ)'),
-      h('span', { class: 'pulse-v' }, pulse.count ? `${pulse.count} active monitor${pulse.count === 1 ? '' : 's'}` : 'No fresh monitors'),
-      h('span', { class: 'pulse-s' }, `${statusLabel}${pulse.staleCount ? ` · ${pulse.staleCount} stale skipped` : ''}`)),
+      h('span', { class: 'pulse-k' }, 'Ground monitors nearby'),
+      h('span', { class: 'pulse-v' }, pulse.count ? `${pulse.count} active monitor${pulse.count === 1 ? '' : 's'}` : 'None reporting'),
+      h('span', { class: 'pulse-s' }, statusLabel)),
   ];
 
   if (pulse.count >= 2) {
     cards.push(
       h('div', { class: 'pulse-stat' },
-        h('span', { class: 'pulse-k' }, 'Monitor median & spread'),
+        h('span', { class: 'pulse-k' }, 'Typical monitor reading'),
         h('span', { class: 'pulse-v' }, `${formatPm(pulse.medianPm25)} µg/m³ median`),
-        h('span', { class: 'pulse-s' }, `Range ${formatPm(pulse.minPm25)}–${formatPm(pulse.maxPm25)} µg/m³ across ${pulse.count} stations`)),
+        h('span', { class: 'pulse-s' }, `Lowest ${formatPm(pulse.minPm25)}, highest ${formatPm(pulse.maxPm25)} µg/m³`)),
     );
   } else if (pulse.nearest) {
     cards.push(
       h('div', { class: 'pulse-stat' },
         h('span', { class: 'pulse-k' }, 'Nearest monitor'),
-        h('span', { class: 'pulse-v' }, `${formatPm(pulse.nearest.pm25)} µg/m³ PM2.5`),
-        h('span', { class: 'pulse-s' }, `${pulse.nearest.name}${pulse.nearest.distanceKm == null ? '' : ` (${fmt(pulse.nearest.distanceKm, 1)} km)`}`)),
+        h('span', { class: 'pulse-v' }, `${formatPm(pulse.nearest.pm25)} µg/m³`),
+        h('span', { class: 'pulse-s' }, `${pulse.nearest.name}${pulse.nearest.distanceKm == null ? '' : ` · ${fmt(pulse.nearest.distanceKm, 1)} km away`}`)),
     );
   }
 
   cards.push(
     h('div', { class: 'pulse-stat' },
-      h('span', { class: 'pulse-k' }, 'CAMS regional model'),
-      h('span', { class: 'pulse-v' }, `${formatPm(pulse.camsPm25)} µg/m³ PM2.5`),
+      h('span', { class: 'pulse-k' }, 'Kohra’s forecast'),
+      h('span', { class: 'pulse-v' }, `${formatPm(pulse.camsPm25)} µg/m³`),
       h('span', { class: 'pulse-s' }, pulse.camsDelta == null
-        ? '~10–45 km grid estimate (kept separate from stations)'
-        : `${pulse.camsDelta > 0 ? '+' : ''}${formatPm(pulse.camsDelta)} µg/m³ vs local monitor ${pulse.count >= 2 ? 'median' : 'reading'}`)),
+        ? 'Covers a wide area, so street-level air can differ'
+        : `${pulse.camsDelta > 0 ? 'Higher' : 'Lower'} than the monitors by ${formatPm(Math.abs(pulse.camsDelta))} µg/m³`)),
   );
   el.replaceChildren(...cards);
 }
 
 function renderMap(c, a) {
   const dir = compassLabel(a.windDir);
-  $('#wind-pill').textContent = `${fmt(a.wind, 1)} m/s${dir ? ` ${dir}` : ''} · Mixing ${fmt(a.blh)} m`;
+  $('#wind-pill').textContent = `Wind ${fmt(a.wind, 1)} m/s${dir ? ` ${dir}` : ''}`;
   if (a.windDir != null) {
     $('#compass-arrow').style.transform = `rotate(${Math.round(a.windDir + 180)}deg)`;
     $('#compass-label').textContent = `Blowing from ${dir} (${fmt(a.wind, 1)} m/s)`;
@@ -511,7 +527,7 @@ function renderMap(c, a) {
 
   const stations = c.stations ?? {};
   const items = Array.isArray(stations.items) ? stations.items : [];
-  $('#map-lede').textContent = 'Regional CAMS estimates (~10–45 km) are shown separately from OpenAQ ground monitors. Note: OpenAQ’s /latest endpoint can lag or report out-of-order, so observation timestamps are shown beside each monitor.';
+  $('#map-lede').textContent = 'Dots are real air monitors near you. Kohra’s forecast covers a wider area, so the two can differ.';
   const list = $('#station-list');
   const stationStatus = $('#station-status');
   const stationNote = $('#station-note');
@@ -519,30 +535,26 @@ function renderMap(c, a) {
     list.hidden = false;
     const nearest = items[0];
     stationNote.hidden = false;
-    stationNote.textContent = `Nearest OpenAQ monitor ${nearest.name}: ${formatPm(nearest.pm25)} µg/m³ PM2.5${nearest.distanceKm == null ? '' : `, ${fmt(nearest.distanceKm, 1)} km away`} (${formatStationTime(nearest.updatedAt)}). CAMS regional model: ${formatPm(a.pm25)} µg/m³.`;
+    stationNote.textContent = `Closest monitor: ${nearest.name}${nearest.distanceKm == null ? '' : ` (${fmt(nearest.distanceKm, 1)} km)`} reads ${formatPm(nearest.pm25)} µg/m³. Kohra’s forecast: ${formatPm(a.pm25)} µg/m³.`;
     stationStatus.textContent = stations.partial
-      ? 'Partial coverage: some nearby monitors could not be refreshed or were >24 h stale. Listed readings are within 24 h.'
-      : 'Nearby OpenAQ readings are within the past 24 hours, shown in your browser’s local time.';
+      ? 'Some nearby monitors did not update recently. The ones listed reported in the last 24 hours.'
+      : 'Nearby OpenAQ readings from the last 24 hours, in your local time.';
     list.replaceChildren(...items.map((s) => h('li', {},
       h('strong', {}, s.name),
-      h('span', {}, `${formatPm(s.pm25)} µg/m³ PM2.5`),
+      h('span', {}, `${formatPm(s.pm25)} µg/m³`),
       h('span', {}, s.distanceKm == null ? 'Distance unavailable' : `${fmt(s.distanceKm, 1)} km away`),
-      h('span', {}, `Observed ${formatStationTime(s.updatedAt)}`))));
+      h('span', {}, `Read ${formatStationTime(s.updatedAt)}`))));
   } else {
     list.hidden = true;
     list.replaceChildren();
     stationNote.hidden = true;
     const emptyStates = {
-      not_configured: 'Nearby live ground-monitor readings are not enabled for this deployment. The regional CAMS model remains available.',
-      no_stations: 'No OpenAQ PM2.5 stations were found within 15 km. The regional CAMS model remains available.',
-      no_recent_readings: 'Nearby stations exist, but none reported a fresh reading within the past 24 hours. The regional CAMS model remains available.',
-      unreachable: 'The nearby monitor service could not be reached. The regional CAMS model remains available.',
+      not_configured: 'Live monitor readings are not switched on here. The forecast above still works.',
+      no_stations: 'No air monitors within 15 km. The forecast above still works.',
+      no_recent_readings: 'Nearby monitors have not reported in the last day. The forecast above still works.',
     };
-    const httpFailure = /^http_(\d{3})$/.exec(stations.reason ?? '');
     stationStatus.textContent = emptyStates[stations.reason]
-      ?? (httpFailure
-        ? `OpenAQ returned an HTTP ${httpFailure[1]} error. Nearby monitor data is unavailable; the regional CAMS model remains available.`
-        : 'Nearby monitor data is temporarily unavailable. The regional CAMS model remains available.');
+      ?? 'Monitor readings could not be loaded right now. The forecast above still works.';
   }
 
   pendingMapArgs = { lat: c.lat, lon: c.lon, place: c.place, stations };
@@ -577,7 +589,7 @@ function loadCityMap() {
         $('#map').hidden = true;
         const fallback = $('#map-fallback');
         fallback.hidden = false;
-        fallback.textContent = 'The interactive map could not load. Nearby monitor readings remain listed below.';
+        fallback.textContent = 'The map could not load. Nearby monitor readings are listed below.';
         console.error('[map] Could not load the map module:', error);
       });
   }
@@ -594,11 +606,11 @@ function renderCommunityAdvisory() {
   );
   const pledgeEl = $('#comm-pledge-out');
   if (adv.pledge) {
-    pledgeEl.textContent = `Illustrative modeled scenario (${adv.pledge.households} households × ${adv.pledge.km} km ${adv.pledge.fromLabel} → ${adv.pledge.toLabel}): avoids ≈${adv.pledge.co2SavedKg} kg CO₂ and ≈${adv.pledge.pmSavedG} g PM2.5 per month (not recorded community commitments).`;
+    pledgeEl.textContent = `If ${adv.pledge.households} households switched ${adv.pledge.km} km of commute from ${adv.pledge.fromLabel} to ${adv.pledge.toLabel}, that is about ${adv.pledge.co2SavedKg} kg less CO₂ and ${adv.pledge.pmSavedG} g less PM2.5 a month (an estimate).`;
   } else {
     pledgeEl.textContent = factorsCover(state.analysis.countryCode)
-      ? 'Enter a one-way commute distance in Your household plan above to preview an illustrative neighbourhood commute scenario.'
-      : 'Neighbourhood commute scenario factors are enabled for South Asian cities only.';
+      ? 'Add your one-way commute distance in the plan form above to see how much neighbours could cut by switching.'
+      : 'Commute estimates are only available for South Asian cities.';
   }
 }
 
@@ -609,9 +621,9 @@ async function copyBulletin() {
   const text = `${adv.title}\n${adv.bullets.map((b) => `• ${b}`).join('\n')}\nVia Kohra: ${liveShareUrl(state.loc, state.cond)}`;
   try {
     await navigator.clipboard.writeText(text);
-    status('Copied neighbourhood/school bulletin.');
+    status('Notice copied. Paste it into your building or school group.');
   } catch {
-    status('Clipboard blocked by browser; select the bulletin text manually.');
+    status('Your browser blocked copying. Select the notice text and copy it yourself.');
   }
 }
 

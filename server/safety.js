@@ -30,15 +30,15 @@ export function ruleBasedOutdoorAnswer(question, analysis, lang = 'en') {
 
   if (lang === 'hi') {
     const estimated = estimatedWindow
-      ? `सबसे कम अनुमानित PM2.5 वाला दिन का समय ${estimatedWindow} है${aboveThreshold ? `, जो ${analysis.outdoorThresholdPm25} µg/m³ के सावधानी-संदर्भ से ऊपर है` : ''}।`
+      ? `सबसे कम प्रदूषण वाला समय ${estimatedWindow} है${aboveThreshold ? `, फिर भी यह ${analysis.outdoorThresholdPm25} µg/m³ की सुरक्षा सीमा से ऊपर है` : ''}।`
       : '';
-    return `नियम-आधारित बाहरी गतिविधि सलाह: Kohra का सावधानी नियम सक्रिय है। ${estimated} बाहर खेलना, टहलना या व्यायाम करना तय न करें। पूर्वानुमान क्षेत्रीय अनुमान है, सुरक्षित हवा की गारंटी नहीं। बाहर जाना ज़रूरी हो तो समय कम रखें और स्थानीय आधिकारिक सलाह व अपने डॉक्टर की सलाह मानें।`;
+    return `अभी बाहर की हवा सेहत के लिए ठीक नहीं है। ${estimated} बाहर खेलना, टहलना या व्यायाम करना तय न करें। बाहर जाना ज़रूरी हो तो कम समय के लिए जाएँ, और स्थानीय चेतावनी व अपने डॉक्टर की सलाह मानें।`;
   }
 
   const estimated = estimatedWindow
-    ? `The least-polluted estimated daylight window is ${estimatedWindow}${aboveThreshold ? `, still above the ${analysis.outdoorThresholdPm25} µg/m³ precautionary reference` : ''}.`
+    ? `The least bad time is ${estimatedWindow}, ${aboveThreshold ? `still above the ${analysis.outdoorThresholdPm25} µg/m³ safety limit` : 'but still not clean air'}.`
     : '';
-  return `Rule-based outdoor guidance: Kohra's household precaution rule is active. ${estimated} Do not schedule outdoor play, walks, or exercise. This regional forecast is not a street-level measurement or a guarantee of safe air. Keep trips essential and brief, and follow official local alerts and your clinician's advice.`;
+  return `The air is not healthy for time outside right now. ${estimated} Do not schedule outdoor play, walks, or exercise. Keep trips short and necessary, and follow local alerts and your doctor's advice.`;
 }
 
 export function shouldUseRuleBasedPlan(analysis) {
