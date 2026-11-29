@@ -1,64 +1,69 @@
 # Kohra: plan your day around the smog
 
-**Kohra** (कोहरा, "fog/smog") is a GenAI assistant for families living through winter smog. It reads **live** air-quality and weather data for any place on Earth, then works out:
+**Kohra** (कोहरा, "fog/smog") is a GenAI assistant for families and communities living through winter smog. It reads **live** air-quality and weather data for any place on Earth, then works out:
 
-- **When to go out:** the cleanest daylight hours in the next 24 h, and how much less smog you breathe compared with your usual time.
-- **When to stay in:** hours when an inversion "lid" (shallow mixing layer and calm wind) traps smog at breathing height.
+- **When to go out:** the best estimated (or least bad estimated) daylight hours in the next 24–48 h. A timing-based exposure comparison is shown only when Kohra's precaution threshold is not exceeded.
+- **When to stay in:** hours when an inversion "lid" (shallow mixing layer `< 400 m` and calm wind `< 2 m/s`) traps smog at breathing height.
+- **Community Pulse, resident check-ins & advisories:** nearby OpenAQ v3 ground-monitor count, observation timestamps, median & spread (when `>= 2` fresh stations exist), side-by-side comparison with regional CAMS, opt-in city-level resident observations shared by link, and one-click Apartment/RWA and School recess bulletins. Reports are qualitative and unverified; recipients explicitly import them, and imported copies remain in that browser rather than a Kohra-hosted feed.
 - **Indoor air fixes:** what closing windows, a DIY box-fan filter, your own purifier, or skipping incense, mosquito coils or a coal heater actually does to the PM2.5 in your room.
-- **Low-emission swaps:** CO₂ and PM2.5 kept out of your city's air each month by changing how you commute, and how much smog *you* breathe on the way.
-- **A personal plan and Q&A** written by Google Gemini, grounded only in those live numbers and your household profile (children, elderly, breathing conditions, commute, heating).
+- **Low-emission swaps:** monthly kg CO₂ and g PM2.5 kept out of your city's air by changing how you commute, plus a separate personal inhaled-dose change per trip.
+- **Personal plan and Q&A (English & हिन्दी):** written by Gemini or Groq with claim-bound structured output and numeric grounding against live facts.
 
-Every number on screen comes from a live API call or a formula over live data. There is no mock or sample data in the app.
+Environmental readings come from live APIs; modelled estimates are calculated from disclosed formulas and assumptions. Resident check-ins are user-submitted qualitative observations, not measurements. There is no mock or sample environmental data in the app.
 
 ---
 
 ## Chosen vertical
 
-**Environment and community health: winter smog and urban air pollution.** The persona is a household (parents, kids, grandparents, people with asthma) in a smog-prone city such as Delhi, Lahore, Mumbai, Kolkata, Beijing or Kraków, who has to make everyday choices: when the kids play outside, whether to open windows, how to heat the home, how to commute.
+**Environment and community health: winter smog and urban air pollution.** The persona is a household and neighbourhood community (parents, kids, grandparents, people with asthma, RWAs, and schools) in a smog-prone city such as Delhi, Lahore, Mumbai, Kolkata, Beijing or Kraków making daily decisions around outdoor timing, indoor air, commuting, and local alerts.
 
 ## The problems we target
 
 | Problem raised by the brief | Why it happens | What Kohra does |
 |---|---|---|
-| Smog is worst at specific hours, but people only see "AQI today" | Winter nights form temperature inversions; a shallow boundary layer and low wind trap pollution near the ground | Uses hourly PM2.5 plus **boundary-layer height and wind** to find clean windows and flag inversion hours |
-| People don't feel the numbers | "AQI 240" means little to most families | Converts the trailing 24-h PM2.5 into **cigarette-equivalents** and multiples of the **WHO daily limit** |
-| Indoor air is assumed to be safe | Outdoor PM leaks in; indoor burning adds more | A **mass-balance room model** shows PM2.5 for each setup, with the household's own sources |
-| Individual choices feel pointless | Impact is invisible | Commute and heating swaps show **kg CO₂ and g PM2.5 per month**, plus change in personal exposure |
-| Generic advice ignores who is at home | Children, the elderly and people with lung or heart disease are more vulnerable | Profile-aware rules (for example, N95 advice starts at a lower AQI for sensitive households) and a Gemini plan tailored to the profile |
+| Smog peaks at specific hours, but people only see "AQI today" | Winter nights form temperature inversions; a shallow boundary layer and low wind trap pollution near the ground | Uses hourly PM2.5 plus **boundary-layer height and wind** to estimate daylight windows and flag inversion hours |
+| People don't feel raw numbers | "US AQI 240" means little to most families | Converts trailing 24-h PM2.5 into **cigarette-equivalents** and multiples of the **WHO 24-h guideline (15 µg/m³)** |
+| Indoor air is assumed to be safe | Outdoor PM leaks in; indoor burning adds more | A **mass-balance room model** separates outdoor leakage from indoor smoke across 4 room setups |
+| Families lack local community context | Regional forecasts smooth over hotspots, and neighbours need a low-friction way to share observations | **Community Pulse** compares fresh OpenAQ stations with CAMS; opt-in city-level check-ins can be shared and imported by link, alongside **RWA / School bulletins** and a clearly illustrative commute scenario |
+| Generic advice ignores who is at home | Children, older adults, and people with lung/heart disease are more vulnerable | Profile-aware rules and **claim-bound AI plans** tailored to household vulnerability, heating, and commute |
 
 ## How it works
 
 ```
-Browser (vanilla JS, ES modules)                Node 22 server (no dependencies)
-───────────────────────────────                ──────────────────────────────────
+Browser (vanilla ES modules, no build step)    Node 22+ server (lean npm dependencies + gzip)
+───────────────────────────────────────────    ─────────────────────────────────────────────
 search / geolocation ──► /api/geocode  ──────► Open-Meteo Geocoding
-                         /api/conditions ────► Open-Meteo Air Quality (CAMS) + Forecast
-engine.js (same file) ◄── hourly data          │ merged on timestamps, cached 10 min
- ├ hero, 24-h chart, table                     │
- ├ indoor model, commute swap                  ▼
- └ rule-based plan            /api/plan ─────► engine.analyze() ─► facts ─► Gemini (JSON schema)
-chat ───────────────────────► /api/ask  ─────► engine.analyze() ─► facts ─► Gemini (text)
+                         /api/conditions ────► Open-Meteo AQ (CAMS) + Weather + OpenAQ v3
+engine.js (shared)   ◄── 72h–96h hourly data   │ merged on timestamps, 10-min cache, coalesced
+ ├ hero, freshness, 24/48h chart, table        │
+ ├ Community Pulse, RWA/School card, .ics      ▼
+ └ indoor model, commute, rule plan  /api/plan ─► engine.analyze() ─► FACTS.claims ─► Gemini/Groq JSON
+chat + voice mic ───────────────────► /api/ask  ─► engine.analyze() ─► FACTS.claims ─► Gemini/Groq text
 ```
 
-1. **Data layer** (`server/data.js`) fetches hourly PM2.5, PM10, NO₂ and US AQI from Copernicus CAMS through Open-Meteo, plus temperature, wind, boundary-layer height, humidity, sunrise and sunset. It includes the past 24 h (for exposure) and the next 48 h (for planning). Responses are cached per ~1 km grid cell for 10 minutes.
-2. **Decision engine** (`public/js/engine.js`) is a single file of pure functions, used by both the browser and the server so the logic is identical and testable:
-   - `windows()` slides a window over the next 24 daylight hours to find the cleanest and dirtiest stretch for the user's activity length.
-   - `lidRanges()` flags hours with boundary layer < 400 m and wind < 2 m/s.
-   - `indoorPM()` is a steady-state single-room model: `C_in = (P·a·C_out + S/V) / (a + k + CADR/V)`.
-   - `commuteSwap()` compares modes on CO₂, PM2.5 emitted, time and inhaled dose.
-   - `analyze()` combines all of this with the profile into prioritised actions, each with its reason.
-3. **GenAI layer** (`server/gemini.js`): the server sends Gemini a compact FACTS JSON (only engine outputs) and the validated profile. The system prompt requires it to use only those numbers. `/api/plan` uses Gemini's structured output (`responseSchema`), so the UI always gets `{summary, steps[]}`. `/api/ask` answers free-form questions such as "Can my kids play outside after school?" in the same grounded way.
-4. **Grounding check:** every Gemini answer is scanned for numbers. Every percentage, and any other figure above 24, must appear in FACTS (allowing rounding; names like N95, PM2.5 and MERV-13 and clock times are ignored) makes the server retry once at temperature 0, telling the model which numbers were wrong. If it still invents figures, the plan falls back to the rule engine, and a Q&A answer is withheld with a clear message. The user's question is sent JSON-encoded in its own field, so it cannot close a delimiter or pose as FACTS.
-5. **Graceful degradation:** without a `GEMINI_API_KEY`, or if Gemini fails, everything except the AI wording still works from the rule engine, and the UI says why.
-7. **No invented personal numbers:** commute impact appears only after the user enters a distance. An assumed purifier is labelled "assumed". Indoor and travel figures are labelled as modelled estimates right next to them, and the cigarette headline carries its caveat next to it.
+1. **Data layer** (`server/data.js`) fetches hourly PM2.5, PM10, NO₂ and US AQI from Copernicus CAMS via Open-Meteo, plus temperature, wind, boundary-layer height, humidity, sunrise and sunset (`past_days=1&forecast_days=3` for a full 48 h forward window). Optional OpenAQ v3 ground stations (`OPENAQ_API_KEY`) are fetched up to 6 active monitors within 15 km; responses are cached per ~1 km grid cell for 10 minutes with concurrent in-flight coalescing.
+2. **Decision engine** (`public/js/engine.js`) is pure ES module logic shared by browser and server:
+   - `windows()` slides across daylight hours to find the best estimated and worst estimated stretch.
+   - `lidRanges()` flags hours with boundary layer `< 400 m` and wind `< 2 m/s`.
+   - `indoorPM()` computes steady-state room PM2.5: `C_in = (P·a·C_out + S/V) / (a + k + CADR/V)`.
+   - `commuteSwap()` compares 7 modes on CO₂, PM2.5 emitted, time, and inhaled dose.
+   - `communityPulse()` computes active station count, median & spread (only when `>= 2` fresh stations exist), CAMS delta, and explicit `live`/`partial`/`stale_only`/`no_stations`/`not_configured`/`error` states.
+   - `communityAdvisory()` generates RWA/School bulletins and scaled multi-household commute pledges.
+   - `community.js` encodes a resident's qualitative observation in the URL fragment (not sent in the HTTP request), asks the recipient to import it, and stores accepted reports only in that browser. Reports contain a coarse city label, category and time; they expire after 24 hours and are not aggregated by Kohra's server.
+3. **GenAI & claim-bound grounding** (`server/gemini.js`):
+   - Sends compact `FACTS` JSON (including `claims` keyed by `factId`) and validated `PROFILE`.
+   - `/api/plan` enforces Zod schema + **strict claim-level grounding**: `summary` is validated against `FACTS.claims.summary`, every step must reference a valid `factId` in `FACTS.claims`, and its numbers/durations must match that specific claim or `PROFILE`.
+   - When the household precaution rule marks today's or tomorrow's outdoor forecast unhealthy, the plan is rules-based and outdoor-safety questions receive fixed rules-based guidance instead of free-form model text. Otherwise Q&A checks numbers, elapsed durations, percentages, cross-metric units, and common contradictory outdoor advice. Failures trigger one retry at temperature `0`; plans fall back to rules and Q&A withholds an answer that still fails validation.
+   - **Safety limit:** text-pattern checks cannot prove semantic safety or medical correctness. They are a secondary guard, not a medical review or guarantee; follow official local alerts and clinician advice.
+   - **Model & quota resilience:** Gemini falls back across `gemini-3.5-flash` → `gemini-3-flash-preview` → `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite` → `gemini-3.6-flash` on `404`/`429`/`503`. If both `GEMINI_API_KEY` and `GROQ_API_KEY` are configured, transient `429`/`503` failures fail over to the backup provider automatically.
+4. **AI privacy notice:** Requesting an AI plan or Q&A answer sends the selected city/coordinates, your household profile, and your typed or voice-transcribed question (no accounts or cookies) to the configured AI provider (`Gemini` or `Groq`, and to the secondary provider if failover is configured). Browser voice input uses your browser's speech recognition service.
+5. **Community check-in privacy:** sharing requires an explicit checkbox. The link includes only the selected city label, qualitative category, and observation time; it contains no account, name, or coordinates. Recipients choose whether to save it locally. Reports are not independently verified, are not a city-wide feed, and expire after 24 hours.
 
-## Tech stack and why
+## Tech stack
 
-- **Node.js 22, zero npm dependencies:** native `fetch`, `node:http`, `node:test`, `--env-file`, `--watch`. Nothing to install, no supply-chain risk, and the repo is well under 1 MB.
-- **Vanilla ES modules + CSS:** no build step, fast first load, and one engine file shared by client and server.
-- **Google Gemini API** (default `gemini-3.6-flash`, configurable) behind a server proxy.
-- **Open-Meteo** (free, no key) for live air quality, weather and geocoding.
-- **Docker / Cloud Run** ready.
+- **Server:** Node.js 22+ (`node:http`, `node:zlib` gzip compression, `node:test`), `@google/genai`, `zod`, `satori` + lazy-loaded `@resvg/resvg-js` (for `/api/og.png` social preview cards, degrading to HTTP 503 if native binaries are absent).
+- **Frontend:** Vanilla ES modules + CSS (no bundler/framework), `@fontsource` self-hosted `.woff2` fonts (`Bricolage Grotesque` & `Atkinson Hyperlegible`), lazy-loaded `maplibre-gl` with OpenFreeMap vector tiles, English + हिन्दी UI/AI toggle, optional browser `SpeechRecognition` voice input, and `.ics` calendar export.
+- **Verification:** `node:test` offline suite, `playwright` + `@axe-core/playwright` WCAG 2.0/2.1/2.2 A/AA checks (`npm run test:e2e`), and live provider smoke tests (`npm run test:live-ai`).
 
 ## Run it
 
@@ -66,91 +71,85 @@ Requirements: Node.js **22.9 or newer**.
 
 ```bash
 git clone <your-repo-url> kohra && cd kohra
-cp .env.example .env          # then paste your Gemini key into .env
+cp .env.example .env          # set GEMINI_API_KEY and/or GROQ_API_KEY (and optional OPENAQ_API_KEY)
+npm ci
 npm start                     # http://localhost:8080
 ```
 
-Other commands:
+Commands:
 
 ```bash
-npm run dev      # restart on file changes, loads .env
-npm test         # 35 unit + integration tests (offline, stubbed upstreams)
-npm run check    # syntax check + tests
+npm run dev          # restart on file changes, loads .env
+npm test             # offline unit + integration tests (stubbed upstreams)
+npm run check        # syntax check + offline tests
+npm run test:e2e     # responsive browser flow + WCAG 2.0/2.1/2.2 Axe checks
+npm run test:live-ai # live AI + Open-Meteo smoke tests (uses provider quota)
 ```
 
-Use either an AI Studio key (https://aistudio.google.com/apikey, starts with `AIza`) or a Vertex AI express-mode key (starts with `AQ.`). The server picks the right endpoint from the key.
-
-**Check that Gemini really answers:** open `http://localhost:8080/api/health?probe=1`. `aiStatus.lastCall` must be `"ok"`. `"ai": true` alone only means a key is set. `error 403` means the key was rejected by that endpoint, and `error unreachable` means a network problem.
-
-Environment variables:
+### Provider rate-limit & model notes
+- **Gemini AI Studio Free Tier:** Flash models typically enforce ~15 RPM / ~1M TPM / ~1,500 RPD per Google Cloud project (`gemini-3-flash-preview`, `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-3.5-flash`). Legacy `gemini-2.5-flash` is unavailable to new projects (`404`). Set `GEMINI_BACKEND=vertex` only for Vertex AI Express Mode keys.
+- **Groq Free Tier (`openai/gpt-oss-120b`):** Enforces **30 RPM / 8,000 TPM / 1,000 RPD / 200,000 TPD** at the organization level. Kohra keeps `FACTS` compact and caps output tokens (`1200` plan / `350` ask) to stay comfortably within the 8,000 TPM budget.
+- **Verify live health:** `GET /api/health?probe=1` makes a real provider probe and reports `aiStatus.lastCall` (`"ok"` when ready).
 
 | Variable | Required | Default | Purpose |
 |---|---|---|---|
-| `GEMINI_API_KEY` | for AI features | – | Gemini key, used only on the server |
-| `GEMINI_MODEL` | no | tries `gemini-3.6-flash`, `gemini-3.5-flash`, `gemini-2.5-flash` | preferred model; if the key cannot use it (HTTP 404) the next one is tried |
-| `GEMINI_BACKEND` | no | auto | `studio` (AI Studio keys, `AIza…`) or `vertex` (Vertex AI express keys, `AQ.…`); detected from the key |
+| `AI_PROVIDER` | no | `gemini` | Primary provider: `gemini` or `groq` |
+| `GEMINI_API_KEY` | when Gemini used | – | Gemini key (server-only); also serves as backup if Groq hits 429 |
+| `GEMINI_MODEL` | no | `gemini-3.5-flash` | Preferred Gemini model; falls back on `404`/`429`/`503` |
+| `GEMINI_BACKEND` | no | `studio` | `studio` or `vertex` |
+| `GROQ_API_KEY` | when Groq used | – | Groq key (server-only); also serves as backup if Gemini hits 429 |
+| `GROQ_MODEL` | no | `openai/gpt-oss-120b` | Groq model ID |
+| `OPENAQ_API_KEY` | no | – | Optional OpenAQ v3 key for Community Pulse ground monitors |
 | `PORT` | no | `8080` | HTTP port |
 | `AI_RATE_PER_MIN` | no | `8` | AI calls allowed per client IP per minute |
-| `TRUST_PROXY` | no | `0` | number of trusted proxies in front of the app (Cloud Run: `1`). The client IP is read that many entries from the right of `X-Forwarded-For`, because callers can forge the left side |
+| `TRUST_PROXY` | no | `0` | Trusted reverse proxies in front of app (Cloud Run: `1`) |
 
 ### Docker / Google Cloud Run
 
 ```bash
-docker build -t kohra . && docker run -p 8080:8080 -e GEMINI_API_KEY=your_key kohra
-
-gcloud run deploy kohra --source . --region asia-south1 --allow-unauthenticated \
-  --set-env-vars TRUST_PROXY=1,GEMINI_API_KEY=your_key
+docker build -t kohra . && docker run --env-file .env -p 8080:8080 kohra
 ```
 
-(For production, put the key in Secret Manager and use `--set-secrets GEMINI_API_KEY=gemini-key:latest`.)
+## Demo script (2 minutes, focused flow)
 
-## Demo script (2 minutes)
-
-1. Open the app and press **Use my location** (or search "Delhi"). The haze in the header thickens with the live PM2.5 and drifts with the live wind.
-2. Read the headline: today's air as cigarettes, the AQI band, and the multiple of the WHO limit.
-3. Press **Share today's air** to show the shareable summary for a family or building group.
-4. **The next 24 hours:** point to the green "cleanest daylight" band and the dark inversion strip. Open "Show the hourly numbers" to see the raw data.
-5. **Your plan:** tick "Children" and "Coal / angithi", set a usual outdoor time, and watch the rule plan change. Press **Write my plan** for Gemini's version.
-6. **Inside your home:** tick "Mosquito coil", type a purifier CADR, and compare the bars.
-7. **Getting around:** enter your distance, then pick car to metro shows monthly CO₂ and PM2.5 saved.
-8. **Ask:** "Is it safe for my father to do his morning walk?"
-
-## Quality checklist
-
-- **Security:** API key only on the server, sent in the `x-goog-api-key` header (never in a URL); strict CSP (`script-src 'self'`, `connect-src 'self'`), `nosniff`, `frame-ancestors 'none'`, a tight Permissions-Policy; whitelisted profile fields; numeric range checks; text cleaned and length-capped; 8 KB body limit; JSON-only POSTs; per-IP rate limits (general and AI); path-traversal-safe static server; generic 502 messages so upstream errors aren't leaked; all UI text rendered with `textContent` (no `innerHTML`); the user's question is JSON-encoded and marked untrusted, and model output is checked for numbers that are not in FACTS before it reaches the user; blank or null inputs are treated as missing, never as 0; malformed URL escapes return 400.
-- **Efficiency:** no dependencies or build; one round trip per place fetches both APIs in parallel; a 10-minute bounded server cache; compact FACTS payload to keep model tokens low; animation pauses off-screen and respects reduced motion.
-- **Testing:** 35 `node:test` cases cover the engine maths, inversion detection, window search, indoor model, commute impact, plan building, every API route, validation (including missing coordinates and null times), rate limiting, proxy IP handling, body limits, header placement of the key, path traversal, prompt-injection encoding, the grounding retry, fallback to rules when Gemini fails, Vertex/AI Studio endpoint selection, model fallback on 404, honest health probing, unhealthy-window wording and the South Asia limit on transport factors.
-- **Accessibility:** muted text meets 4.5:1 contrast, the chart keeps readable labels on phones (it scrolls sideways), skip link, semantic landmarks and headings, labelled form controls, ARIA combobox search with keyboard navigation, `aria-live` status, chart with a text caption plus a full data table, colour never the only signal (bands are always named), visible focus rings, Atkinson Hyperlegible body font, reduced-motion support, forced-colours support, responsive to 320 px.
+1. **Live reading:** Open the app and press **Use my location** or click **Delhi**. Point out the live haze, cigarette comparison, **US AQI** badge, and Open-Meteo/CAMS resolution & cadence line.
+2. **Timing and community:** Show the estimated daylight window and inversion lid, compare fresh OpenAQ monitors with CAMS, then create a city-level resident check-in. Open its link in a second browser, inspect the unverified label, and explicitly save it locally.
+3. **Household plan and safety:** Set household context and request a plan. If the precaution rule is active, show the rules-based plan; otherwise show claim-linked AI steps. Ask whether a family member should exercise outdoors and point out that this guidance is not medical advice.
+4. **Explain an estimate:** Open the indoor or commute method disclosure and show the assumptions behind the displayed impact. Do not describe model outputs or resident observations as live sensor measurements.
 
 ## Assumptions and limitations
 
-- **Data is modelled, not measured:** CAMS forecasts at ~10–40 km resolution. A street next to a busy road or a burning garbage pile can be much worse. Kohra says this in the footer.
-- **Cigarette equivalence** uses Berkeley Earth's rule of thumb (22 µg/m³ PM2.5 for 24 h ≈ 1 cigarette). It is a communication device, not a medical equivalence.
-- **Breathing rates** (0.4 / 0.8 / 1.6 / 3.0 m³/h) are rounded adult values from the US EPA Exposure Factors Handbook. Children breathe more per kg of body weight, so their real dose is higher.
-- **Indoor model** uses penetration 0.8, deposition 0.2 /h, 0.7 air changes/h with windows shut and 4 /h with them open; the DIY filter is taken as 250 m³/h CADR. Indoor source rates (incense 10, mosquito coil 15, frying 5, coal/wood heater 60, candles 1 mg/h) are order-of-magnitude values from indoor-air studies; real values vary widely.
-- **Transport factors** (per passenger-km: car 150 g CO₂ / 30 mg PM2.5, motorbike 50/20, CNG auto 60/15, bus 30/6, metro 15/1, bicycle 0/2, walking 0/0) are rounded Indian-city estimates including brake, tyre and road dust. Commute numbers are shown only for places in South Asia (lat 5–38°, lon 60–98°); elsewhere the app says so instead of guessing. In-transit exposure multipliers (car 0.8, metro 0.7, bus 1.1, two-wheeler/auto 1.3, walk/cycle 1.2) reflect typical commuter-exposure studies.
-- **Outdoor advice** uses US EPA PM2.5 levels: if even the cleanest daylight window is above 55.4 µg/m³ (35.4 for households with children, older adults or breathing conditions), Kohra says to avoid outdoor exercise and names that hour only as the least bad time, never as a safe one.
-- **Ventilation advice** names the cleanest forecast hour. When that hour is still unhealthy (> 55 µg/m³), the app says to air out only to clear cooking fumes and then shut the windows.
-- **Inversion flag** is a heuristic (boundary layer < 400 m and wind < 2 m/s), not a full stability calculation.
-- **Grounding check** catches invented numbers, not every wrong sentence; it reduces hallucination risk but cannot remove it.
-- **Not medical advice.** Gemini is instructed to defer to doctors for symptoms.
-- The in-memory cache and rate limiter are per instance. For multi-instance deployments, move them to Redis or Memorystore.
+- **Time-matched benchmarks vs hourly estimates:** WHO's **15 µg/m³** guideline and US EPA's 2024 PM2.5 AQI breakpoints (**35.4 µg/m³** = Moderate upper bound, USG starts at **35.5**; **55.4 µg/m³** = USG upper bound, Unhealthy starts at **55.5**) are **24-hour** concentration standards. Kohra compares the trailing 24-h mean (`pm24`) against WHO 15 µg/m³ and uses 35.4 / 55.4 µg/m³ alongside hourly US AQI only as precautionary reference levels for 1–3 h forecast window estimates—never claiming a short forecast slot is safe or equivalent to a 24-hour mean. US AQI is explicitly labelled **US AQI** (distinct from India's CPCB National AQI).
+- **Unhealthy outdoor conditions:** When today's or tomorrow's forecast activates the household precaution rule, `/api/plan` returns the complete rules-based plan without calling a text generator. Outdoor-safety questions in `/api/ask` and `/api/ask/stream` use a fixed rules-based answer. Other free-form Q&A still relies on heuristic text checks and is not guaranteed safe or medically correct.
+- **Model cadence & resolution vs ground sensors:** Open-Meteo delivers hourly API series, while the underlying global Copernicus CAMS model runs at **~0.4° (~40–45 km) and 3-hourly native resolution** (CAMS Europe is ~10 km hourly). OpenAQ `/latest` endpoints can lag or return readings out of chronological order, so Kohra filters stations >24 h old, reports `coverage` (`live`, `partial`, `stale_only`, `no_stations`), and displays each monitor's observation timestamp.
+- **Cigarette equivalence:** Berkeley Earth's rule of thumb (22 µg/m³ PM2.5 over 24 h ≈ 1 cigarette). Illustrative communication only.
+- **Indoor & transport factors:** Indoor model uses penetration `0.8`, deposition `0.2 /h`, `0.7 ACH` shut / `4 ACH` open, DIY `250 m³/h` CADR, and literature order-of-magnitude source rates. South Asian transport factors (`AF, BD, BT, IN, LK, MV, NP, PK`) are rounded Indian-city estimates; disabled elsewhere.
+- **Commute totals:** per-passenger-kilometre mode factors are rounded estimates; monthly emissions assume 22 workdays and two one-way trips per day. They are not measurements for an individual route. Personal inhaled-dose changes are separate per-trip estimates.
+- **Resident check-ins:** reports are subjective and unverified, may be inaccurate or deliberately misleading, and are not used to calculate PM2.5/AQI or alter the forecast. Each browser's local list is user-controlled and can be cleared; a shared link can be copied by anyone who receives it until it expires.
+- **Not medical advice.** AI prompts ask the model to defer symptoms to a doctor; rules-based safety guidance is also precautionary, not a medical review.
 
 ## Project structure
 
 ```
-server.js              entry point (http server + graceful shutdown)
-server/app.js          routing, security headers, static files, errors
-server/data.js         Open-Meteo client, merge + cache
-server/gemini.js       Gemini prompts, JSON schema, facts trimming
+server.js              entry point (HTTP server + graceful shutdown)
+server/app.js          routing, gzip compression, security headers, SSE & OG endpoints
+server/data.js         Open-Meteo + OpenAQ v3 client, coalesced cache
+server/gemini.js       Gemini & Groq client, model/provider failover, claim-bound grounding
+server/safety.js       rules-only routing and deterministic outdoor-safety responses
+server/og.js           Satori + lazy @resvg/resvg-js Open Graph PNG card renderer
 server/validate.js     input validation and cleaning
-server/ratelimit.js    fixed-window limiter
-public/index.html      single page, semantic markup
-public/css/style.css   design tokens and layout
-public/js/engine.js    decision engine (shared by browser and server)
-public/js/app.js       UI rendering and interactions
-public/js/haze.js      live-data-driven hero animation
-test/                  node:test suites + offline upstream stubs
+server/ratelimit.js    fixed-window IP rate limiter
+public/index.html      semantic markup (WCAG 2.2 AA)
+public/css/style.css   design tokens, responsive layout, print & reduced-motion styles
+public/js/app.js       app state, profile, indoor/travel/community views, chat & voice
+public/js/engine.js    pure decision engine, Community Pulse & claim builder (browser + server)
+public/js/chart.js     24h/48h SVG chart (roving tabindex) + hourly data table
+public/js/share.js     share card, OG PNG download, .ics calendar export
+public/js/community.js consent-based check-in encoding, import validation & local storage
+public/js/i18n.js      reviewed English & Hindi (हिन्दी) strings
+public/js/map.js       lazy-loaded MapLibre GL + OpenFreeMap + OpenAQ pins
+public/js/haze.js      live PM2.5/wind/BLH hero canvas animation
+test/                  node:test suites, Playwright + Axe e2e, live AI smoke test
 ```
 
-Data © Open-Meteo (CC BY 4.0), contains modified Copernicus Atmosphere Monitoring Service information.
+Data © Open-Meteo (CC BY 4.0), contains modified Copernicus Atmosphere Monitoring Service information; ground stations via OpenAQ v3.

@@ -10,6 +10,7 @@ export function upstream({ start = Date.UTC(2026, 10, 28, 0), hours = 72, offset
       time,
       temperature_2m: time.map(() => 14),
       wind_speed_10m: time.map((t) => (Number(t.slice(11, 13)) < 7 ? 1 : 3)),
+      wind_direction_10m: time.map(() => 310),
       boundary_layer_height: time.map((t) => (Number(t.slice(11, 13)) < 7 ? 150 : 900)),
       relative_humidity_2m: time.map(() => 70),
     },
@@ -26,8 +27,14 @@ export function stubFetch({ aq, wx }, gemini) {
     const u = String(url);
     if (u.includes('air-quality-api')) return json(aq);
     if (u.includes('api.open-meteo.com/v1/forecast')) return json(wx);
-    if (u.includes('geocoding-api')) return json({ results: [{ name: 'Delhi', admin1: 'Delhi', country: 'India', latitude: 28.65, longitude: 77.23 }] });
+    if (u.includes('geocoding-api')) return json({ results: [{ name: 'Delhi', admin1: 'Delhi', country: 'India', country_code: 'IN', latitude: 28.65, longitude: 77.23 }] });
     if (u.includes('generativelanguage')) return gemini ? json(gemini(JSON.parse(opts.body))) : json({}, 500);
+    if (u.includes('api.groq.com/openai/v1/chat/completions')) {
+      if (!gemini) return json({}, 500);
+      const result = gemini(JSON.parse(opts.body));
+      const content = result.candidates?.[0]?.content?.parts?.map((part) => part.text ?? '').join('') ?? '';
+      return json({ choices: [{ message: { content } }] });
+    }
     return json({}, 404);
   };
   fn.calls = calls;

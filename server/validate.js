@@ -20,6 +20,10 @@ export function cleanText(s, max) {
   return s.replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
+export function lang(v) {
+  return v === 'hi' ? 'hi' : 'en';
+}
+
 const HEATING = ['none', 'electric', 'gas', 'coal', 'wood'];
 
 /** Whitelists profile fields; unknown keys are dropped. */
@@ -35,6 +39,8 @@ export function profile(p = {}) {
     heating: HEATING.includes(p.heating) ? p.heating : 'none',
     activityHours: num(p.activityHours, 1, 3) ?? 1,
     usualHour: hour == null ? null : Math.round(hour),
+    volume: num(p.volume, 10, 200) ?? 35,
+    cadr: num(p.cadr, 0, 1500) ?? 0,
     sources: Array.isArray(p.sources) ? p.sources.filter((s) => Object.hasOwn(SOURCES, s)).slice(0, 5) : [],
   };
 }

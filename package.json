@@ -4,12 +4,32 @@
   "description": "GenAI assistant that helps families plan around winter smog using live air-quality data.",
   "type": "module",
   "main": "server.js",
-  "engines": { "node": ">=22.9" },
+  "engines": {
+    "node": ">=22.9"
+  },
   "scripts": {
     "start": "node --env-file-if-exists=.env server.js",
     "dev": "node --env-file-if-exists=.env --watch server.js",
     "test": "node --test test/*.test.js",
+    "test:e2e": "node test/e2e.playwright.mjs",
+    "test:live-ai": "node --env-file-if-exists=.env test/live-ai.mjs",
     "check": "node --check server.js && node --test test/*.test.js"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "@fontsource/atkinson-hyperlegible": "^5.3.0",
+    "@fontsource/bricolage-grotesque": "^5.3.0",
+    "@google/genai": "^3.6.1",
+    "@resvg/resvg-js": "^2.6.2",
+    "maplibre-gl": "^6.20.0",
+    "satori": "^0.63.2",
+    "zod": "^4.6.7"
+  },
+  "overrides": {
+    "fflate": "^0.8.3"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "playwright": "^1.65.1"
+  }
 }

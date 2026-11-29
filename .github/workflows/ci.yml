@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Check repository size (<10 MB)
+        run: node -e "import('node:fs').then(async fs => { const p = await import('node:path'); let b=0; const w=(d)=>{ for(const e of fs.readdirSync(d,{withFileTypes:true})){ if(e.name==='node_modules'||e.name==='.git') continue; const f=p.join(d,e.name); if(e.isDirectory()) w(f); else b+=fs.statSync(f).size; } }; w('.'); console.log('Repo bytes:', b); if (b > 10*1024*1024) process.exit(1); })"
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run check
+      - run: npm run test:e2e
+      - run: npm audit

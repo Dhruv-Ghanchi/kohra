@@ -4,48 +4,107 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Kohra · plan your day around the smog</title>
-  <meta name="description" content="Live air quality, the cleanest hours to go out, indoor air fixes and low-emission swaps for your household.">
+  <meta name="description" content="Live air quality, best estimated outdoor hours, indoor air fixes, community pulse, and low-emission swaps for your household.">
   <meta name="theme-color" content="#23271f">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap">
   <link rel="stylesheet" href="/css/style.css">
   <script type="module" src="/js/app.js"></script>
 </head>
 <body>
-  <a class="skip" href="#main">Skip to content</a>
+  <a class="skip" href="#main" id="skip-link">Skip to content</a>
 
   <header class="top">
     <span class="wordmark">kohra</span>
     <form class="search" id="search" role="search" autocomplete="off">
-      <label for="q" class="sr">Search a city</label>
-      <input id="q" name="q" type="search" placeholder="Search a city" minlength="2" maxlength="60" aria-controls="results" aria-autocomplete="list">
-      <button type="button" id="locate" class="ghost">Use my location</button>
-      <ul id="results" class="results" role="listbox" hidden></ul>
+      <div class="search-box">
+        <label for="q" class="sr" id="search-label">Search a city</label>
+        <input id="q" name="q" type="search" placeholder="Search a city" minlength="2" maxlength="60" role="combobox" aria-expanded="false" aria-haspopup="listbox" aria-controls="results" aria-autocomplete="list">
+        <ul id="results" class="results" role="listbox" hidden></ul>
+      </div>
+      <div class="top-actions">
+        <button type="button" id="locate" class="ghost">Use my location</button>
+        <button type="button" id="lang-toggle" class="ghost" aria-label="Switch language to Hindi">हिन्दी</button>
+      </div>
     </form>
   </header>
 
-  <main id="main">
+  <main id="main" tabindex="-1">
+    <section id="checkin-import" class="checkin-import" aria-labelledby="checkin-import-title" hidden>
+      <h2 id="checkin-import-title">A resident shared a local air observation</h2>
+      <p id="checkin-import-copy" class="note"></p>
+      <div class="checkin-actions">
+        <button type="button" id="checkin-import-save" class="primary">Save on this device</button>
+        <button type="button" id="checkin-import-dismiss" class="ghost dark-ghost">Dismiss</button>
+      </div>
+      <p id="checkin-import-status" class="note" role="status" aria-live="polite"></p>
+    </section>
+
     <section class="hero" aria-labelledby="headline">
       <canvas id="haze" aria-hidden="true"></canvas>
       <div class="hero-copy">
+        <div class="saved-bar" id="saved-places" hidden aria-label="Pinned cities"></div>
         <p class="place" id="place">Where are you breathing today?</p>
         <h1 id="headline">Search your city or share your location to see what the air is doing right now.</h1>
-        <p class="caveat" id="caveat" hidden>The cigarette figure is a way to picture the last 24 hours of PM2.5 (22 µg/m³ for a day ≈ 1 cigarette, Berkeley Earth). It is not a medical equivalent.</p>
-        <p class="sub" id="sub"></p>
-        <button type="button" id="share" class="ghost" hidden>Share today's air</button>
+        <div class="quick-cities" id="quick-cities" aria-label="Try a city with live data">
+          <span class="quick-label" id="quick-label">Try live data:</span>
+          <button type="button" class="ghost quick-city" data-city="Delhi">Delhi</button>
+          <button type="button" class="ghost quick-city" data-city="Lahore">Lahore</button>
+          <button type="button" class="ghost quick-city" data-city="Kolkata">Kolkata</button>
+          <button type="button" class="ghost quick-city" data-city="Kraków">Kraków</button>
+        </div>
+        <p class="caveat" id="caveat" hidden>24-hour comparison: 22 µg/m³ PM2.5 over 24 h ≈ 1 cigarette (Berkeley Earth). Illustrative only, not medical equivalence.</p>
+        <div class="beats" id="beats" hidden>
+          <div class="beat" id="beat-now"></div>
+          <div class="beat" id="beat-window"></div>
+          <div class="beat" id="beat-lid"></div>
+        </div>
+        <div class="hero-meta">
+          <p class="freshness" id="model-freshness" hidden></p>
+          <div class="hero-actions">
+            <button type="button" id="share" class="ghost" hidden>Share today’s air</button>
+            <button type="button" id="pin-city" class="ghost" hidden aria-pressed="false">Pin city</button>
+          </div>
+        </div>
+        <div id="share-panel" class="share-panel" hidden aria-live="polite">
+          <div class="share-card" id="share-card"></div>
+          <label for="share-raw" class="sr">Shareable air summary</label>
+          <textarea id="share-raw" class="share-raw" rows="3" readonly></textarea>
+          <div class="share-panel-actions">
+            <button type="button" id="share-copy" class="primary">Copy summary</button>
+            <button type="button" id="share-link" class="ghost dark-ghost">Copy live link</button>
+            <button type="button" id="share-png" class="ghost dark-ghost">Save PNG card</button>
+            <button type="button" id="share-ics" class="ghost dark-ghost">Add clean window to calendar (.ics)</button>
+            <button type="button" id="share-close" class="ghost dark-ghost">Close</button>
+          </div>
+        </div>
         <p class="status" id="status" role="status" aria-live="polite"></p>
       </div>
     </section>
 
     <div class="sections" id="sections" hidden>
       <section aria-labelledby="h-day">
-        <h2 id="h-day">The next 24 hours</h2>
+        <div class="section-head">
+          <h2 id="h-day">The next 24 hours</h2>
+          <div class="chart-controls">
+            <div class="seg" role="group" aria-label="Chart metric">
+              <button type="button" id="met-pm25" class="seg-btn" data-metric="pm25" aria-pressed="true">PM2.5</button>
+              <button type="button" id="met-aqi" class="seg-btn" data-metric="aqi" aria-pressed="false">US AQI</button>
+              <button type="button" id="met-gases" class="seg-btn" data-metric="gases" aria-pressed="false">PM10 &amp; NO₂</button>
+              <button type="button" id="met-lid" class="seg-btn" data-metric="lid" aria-pressed="false">Wind &amp; Lid</button>
+            </div>
+            <div class="seg" role="group" aria-label="Forecast window">
+              <button type="button" id="win-24" class="seg-btn" aria-pressed="true">Next 24h</button>
+              <button type="button" id="win-48" class="seg-btn" aria-pressed="false">Next 48h</button>
+            </div>
+          </div>
+        </div>
         <p class="lede" id="day-lede"></p>
+        <p class="note" id="tomorrow-lede" hidden></p>
         <figure class="chart">
-          <p class="scroll-hint">Swipe the chart sideways to see all 24 hours.</p>
-          <div class="chart-scroll"><svg id="chart" role="img" aria-labelledby="chart-title"></svg></div>
+          <p class="hour-readout" id="hour-readout" aria-live="polite"></p>
+          <p class="scroll-hint">Swipe sideways or tap any bar to inspect each hour.</p>
+          <div class="chart-scroll"><svg id="chart" role="group" aria-labelledby="chart-title"></svg></div>
+          <ul class="legend" id="chart-legend" aria-label="Chart key"></ul>
           <figcaption id="chart-title"></figcaption>
         </figure>
         <details class="data-table">
@@ -54,85 +113,207 @@
         </details>
       </section>
 
+      <section aria-labelledby="h-map">
+        <div class="section-head">
+          <h2 id="h-map">Wind, Community Pulse &amp; local monitors</h2>
+          <span class="wind-pill" id="wind-pill"></span>
+        </div>
+        <p class="lede" id="map-lede"></p>
+        <div class="pulse-card" id="community-pulse" aria-live="polite"></div>
+        <p class="station-note" id="station-note" hidden></p>
+        <div class="map-frame">
+          <div id="map" class="map-canvas" role="region" aria-label="City topography and live wind direction"></div>
+          <div class="wind-compass" id="wind-compass" aria-hidden="true">
+            <span class="compass-arrow" id="compass-arrow">↑</span>
+            <span class="compass-label" id="compass-label"></span>
+          </div>
+          <p class="map-fallback" id="map-fallback" hidden></p>
+        </div>
+        <p class="station-status" id="station-status" role="status" aria-live="polite"></p>
+        <ul class="station-list" id="station-list" aria-label="Nearby live PM2.5 ground-monitor readings" hidden></ul>
+      </section>
+
+      <section aria-labelledby="h-community" id="community-section">
+        <div class="section-head">
+          <h2 id="h-community">For your building, school &amp; ward</h2>
+          <div class="seg" role="group" aria-label="Community notice type">
+            <button type="button" id="comm-rwa" class="seg-btn" aria-pressed="true">Apartment / RWA notice</button>
+            <button type="button" id="comm-school" class="seg-btn" aria-pressed="false">School / recess notice</button>
+          </div>
+        </div>
+        <p class="lede" id="community-lede">Turn live air data into a ready-to-share resident or school notice, an illustrative neighbourhood commute scenario, and a calendar reminder.</p>
+        <div class="comm-grid">
+          <div class="comm-bulletin" id="comm-bulletin"></div>
+          <div class="comm-side">
+            <div class="comm-pledge" id="comm-pledge">
+              <label for="comm-households" class="field">
+                <span class="field-label">Modeled scenario: if nearby households switch together</span>
+                <select id="comm-households">
+                  <option value="5">5 households (illustrative)</option>
+                  <option value="10" selected>10 households (illustrative)</option>
+                  <option value="20">20 households (illustrative)</option>
+                </select>
+              </label>
+              <p class="note" id="comm-pledge-out"></p>
+            </div>
+            <div class="comm-actions">
+              <button type="button" id="comm-copy" class="primary">Copy bulletin</button>
+              <button type="button" id="comm-ics" class="ghost dark-ghost">Add clean window to calendar (.ics)</button>
+            </div>
+          </div>
+        </div>
+        <div class="community-checkins">
+          <h3 id="checkin-title">Resident check-ins</h3>
+          <p id="checkin-explainer" class="note">Share a brief city-level observation. It is not a sensor reading, is not verified, and is not sent to Kohra’s server.</p>
+          <form id="checkin-form" class="checkin-form">
+            <label class="field" for="checkin-condition">
+              <span class="field-label" id="checkin-condition-label">What do you see?</span>
+              <select id="checkin-condition" name="condition">
+                <option value="haze">Haze / reduced visibility</option>
+                <option value="smoke">Visible smoke</option>
+                <option value="dust">Dust in the air</option>
+                <option value="clear">No visible haze</option>
+              </select>
+            </label>
+            <label class="checkin-consent">
+              <input id="checkin-consent" type="checkbox" required>
+              <span id="checkin-consent-label">I agree to share this city name, observation, and time with anyone who receives my link. No name or exact coordinates are included.</span>
+            </label>
+            <button type="submit" id="checkin-create" class="primary">Create check-in link</button>
+          </form>
+          <div id="checkin-share-output" class="checkin-share-output" hidden>
+            <label for="checkin-link" id="checkin-link-label">Share this link</label>
+            <textarea id="checkin-link" rows="2" readonly></textarea>
+            <div class="checkin-actions">
+              <button type="button" id="checkin-share" class="ghost dark-ghost">Share link</button>
+              <button type="button" id="checkin-copy" class="ghost dark-ghost">Copy link</button>
+            </div>
+          </div>
+          <p id="checkin-status" class="note" role="status" aria-live="polite"></p>
+          <h4 id="checkin-feed-title">Recent check-ins on this device</h4>
+          <p id="checkin-feed-empty" class="note">No saved check-ins. Shared reports expire after 24 hours.</p>
+          <ul id="checkin-feed" class="checkin-feed"></ul>
+          <button type="button" id="checkin-clear" class="ghost dark-ghost" hidden>Clear saved check-ins</button>
+        </div>
+      </section>
+
       <section aria-labelledby="h-plan">
-        <h2 id="h-plan">Your plan for today</h2>
+        <h2 id="h-plan">Your household plan</h2>
         <form id="profile" class="profile">
-          <fieldset>
+          <fieldset class="pills-group">
             <legend>Who is at home</legend>
-            <label><input type="checkbox" name="kids"> Children</label>
-            <label><input type="checkbox" name="elderly"> Someone over 65</label>
-            <label><input type="checkbox" name="respiratory"> Asthma, heart or lung condition</label>
+            <label class="pill"><input type="checkbox" name="kids"><span>Children</span></label>
+            <label class="pill"><input type="checkbox" name="elderly"><span>Someone over 65</span></label>
+            <label class="pill"><input type="checkbox" name="respiratory"><span>Asthma, heart or lung condition</span></label>
           </fieldset>
-          <fieldset>
-            <legend>Daily routine</legend>
-            <label>Commute by
+          <fieldset class="form-grid">
+            <legend>Daily routine &amp; home heating</legend>
+            <label class="field">
+              <span class="field-label">Commute by</span>
               <select name="commute" id="commute-select"></select>
             </label>
-            <label>One-way distance
-              <span class="unit"><input type="number" name="commuteKm" min="0" max="100" step="0.5" placeholder="e.g. 8" inputmode="decimal"> km</span>
+            <label class="field">
+              <span class="field-label">One-way distance (km)</span>
+              <input type="number" name="commuteKm" min="0" max="100" step="0.5" placeholder="e.g. 8" inputmode="decimal">
             </label>
-            <label>Usual outdoor time
+            <label class="field">
+              <span class="field-label">Usual outdoor time</span>
               <select name="usualHour" id="usual-hour"><option value="">No fixed time</option></select>
             </label>
-            <label>For how long
+            <label class="field">
+              <span class="field-label">Outdoor duration</span>
               <select name="activityHours"><option value="1">1 hour</option><option value="2">2 hours</option><option value="3">3 hours</option></select>
             </label>
-          </fieldset>
-          <fieldset>
-            <legend>Home heating</legend>
-            <label>Heats with
+            <label class="field">
+              <span class="field-label">Home heating</span>
               <select name="heating">
                 <option value="none">Nothing</option><option value="electric">Electric heater</option>
                 <option value="gas">Gas heater</option><option value="coal">Coal / angithi</option><option value="wood">Wood fire</option>
               </select>
             </label>
           </fieldset>
-          <button type="submit" class="primary" id="plan-btn">Write my plan</button>
+          <div class="form-submit-row">
+            <button type="submit" class="primary" id="plan-btn">Write my plan</button>
+            <p class="note privacy-note" id="ai-privacy">Requesting an AI plan or answer sends this location, your selected household profile, and your typed or voice-transcribed question to the configured AI provider (and to a backup provider if failover is enabled). Browser voice input uses your browser’s speech service.</p>
+          </div>
         </form>
         <div id="plan-out" class="plan" aria-live="polite"></div>
       </section>
 
       <section aria-labelledby="h-home">
         <h2 id="h-home">Inside your home</h2>
-        <p class="lede">What each setup does to the air in one room, using the outdoor reading right now.</p>
+        <p class="lede" id="home-lede">Modelled steady-state estimate for one room using current outdoor PM2.5 (not a sensor inside your home).</p>
         <form id="indoor" class="indoor-form">
-          <label>Room size
-            <select name="volume"><option value="25">Small bedroom (≈25 m³)</option><option value="35" selected>Bedroom (≈35 m³)</option><option value="60">Living room (≈60 m³)</option></select>
-          </label>
-          <label>Your purifier's CADR
-            <span class="unit"><input type="number" name="cadr" min="0" max="1500" step="10" placeholder="none" inputmode="numeric"> m³/h</span>
-          </label>
-          <fieldset id="sources"><legend>Happening indoors</legend></fieldset>
+          <div class="form-grid">
+            <label class="field">
+              <span class="field-label">Room size</span>
+              <select name="volume"><option value="25">Small bedroom (≈25 m³)</option><option value="35" selected>Bedroom (≈35 m³)</option><option value="60">Living room (≈60 m³)</option></select>
+            </label>
+            <label class="field">
+              <span class="field-label">Your purifier’s CADR (m³/h)</span>
+              <input type="number" name="cadr" min="0" max="1500" step="10" placeholder="none" inputmode="numeric">
+            </label>
+          </div>
+          <fieldset id="sources" class="pills-group"><legend>Happening indoors</legend></fieldset>
         </form>
+        <ul class="legend indoor-key" aria-label="Indoor bar key">
+          <li><span class="swatch swatch-out"></span>Outdoor smog leaking in</li>
+          <li><span class="swatch swatch-in"></span>Indoor burning / smoke</li>
+          <li><span class="swatch who-swatch"></span>WHO 24h 15 µg/m³ guideline</li>
+        </ul>
         <ul id="indoor-out" class="bars" aria-live="polite"></ul>
-        <p class="note">These are modelled estimates for one room, not readings from your home. A DIY filter is a box fan with a MERV-13 or HEPA filter taped to its back. It costs a fraction of a purifier and runs on a fan's power.</p>
+        <p class="note" id="indoor-source-note" hidden></p>
+        <p class="note">These are modelled estimates for one room, not readings from your home. A DIY filter is a box fan with a MERV-13 or HEPA filter taped to its back. It costs a fraction of a purifier and runs on a fan’s power.</p>
+        <details class="estimate-details">
+          <summary id="indoor-method-title">How this room estimate is calculated</summary>
+          <p id="indoor-method-copy">A steady-state mass-balance model combines outdoor particle infiltration and selected indoor sources, then accounts for ventilation, deposition, room volume, and filter CADR. Defaults: particle penetration 0.8, deposition 0.2 per hour, windows shut 0.7 air changes/hour, windows open 4 air changes/hour, and DIY filter CADR 250 m³/hour. Source rates are approximate; results are not measurements.</p>
+        </details>
       </section>
 
       <section aria-labelledby="h-move">
         <h2 id="h-move">Getting around</h2>
-        <form id="travel" class="travel-form">
-          <label>Instead of <select name="from" id="from-mode"></select></label>
-          <label>try <select name="to" id="to-mode"></select></label>
-          <label>for <span class="unit"><input type="number" name="km" min="0.5" max="100" step="0.5" placeholder="e.g. 8" inputmode="decimal"> km each way</span></label>
+        <p class="lede" id="travel-region" hidden></p>
+        <form id="travel" class="travel-form form-grid">
+          <label class="field">
+            <span class="field-label">Instead of</span>
+            <select name="from" id="from-mode"></select>
+          </label>
+          <label class="field">
+            <span class="field-label">Switch to</span>
+            <select name="to" id="to-mode"></select>
+          </label>
+          <label class="field">
+            <span class="field-label">One-way distance (km)</span>
+            <input type="number" name="km" min="0.5" max="100" step="0.5" placeholder="e.g. 8" inputmode="decimal">
+          </label>
         </form>
-        <dl id="travel-out" class="impact" aria-live="polite"></dl>
-        <p class="note">Estimates use rounded South Asian (Indian-city) emission factors (listed in the README). PM2.5 is what your neighbours breathe; CO₂ is the climate cost.</p>
+        <p class="lede" id="travel-empty" hidden>Enter how far you travel each way to see approximate Indian-city mode comparison estimates.</p>
+        <dl id="travel-out" class="impact" aria-live="polite" hidden></dl>
+        <p class="note">Estimates use approximate, rounded Indian-city emission factors (not city-specific measurements; listed in the README). PM2.5 is what your neighbours breathe; CO₂ is the climate cost.</p>
+        <details class="estimate-details">
+          <summary id="travel-method-title">How commute estimates are calculated</summary>
+          <p id="travel-method-copy">Mode factors are per passenger-kilometre estimates for CO₂, PM2.5, speed, and in-vehicle exposure. Monthly totals assume 22 workdays and two one-way trips per day. They are rounded South Asian factors, not measurements for your route; personal dose is a separate per-trip estimate.</p>
+        </details>
       </section>
 
       <section aria-labelledby="h-ask">
         <h2 id="h-ask">Ask about your air</h2>
+        <p class="note" id="ai-safety-note">Kohra blocks common unsafe advice patterns, but language checks cannot prove that every AI response is safe or medically correct. For outdoor safety, the rule-based guidance takes priority.</p>
+        <p class="note" id="ask-status" hidden></p>
+        <div id="ask-chips" class="ask-chips" aria-label="Suggested questions"></div>
         <div id="chat" class="chat" aria-live="polite"></div>
         <form id="ask" class="ask">
           <label for="question" class="sr">Your question</label>
           <input id="question" name="question" maxlength="400" placeholder="Can my kids play outside after school?" required>
-          <button type="submit" class="primary">Ask</button>
+          <button type="button" class="ghost dark-ghost" id="ask-mic" hidden>Speak question</button>
+          <button type="submit" class="primary" id="ask-btn">Ask</button>
         </form>
       </section>
     </div>
   </main>
 
   <footer class="foot">
-    <p>Air and weather data: <a href="https://open-meteo.com/" rel="noopener">Open-Meteo</a> (Copernicus CAMS). These are model estimates for your area, not a street-level monitor. Kohra is not medical advice; follow your doctor and local advisories.</p>
+    <p>Air and weather data: <a href="https://open-meteo.com/" rel="noopener">Open-Meteo</a> (Copernicus CAMS). These are regional model estimates (~10–45 km) and shareable household/community summaries—not a street-level or neighbourhood sensor unless an OpenAQ monitor is explicitly shown. Kohra is not medical advice; follow your doctor and local advisories.</p>
     <p id="updated"></p>
   </footer>
 </body>
