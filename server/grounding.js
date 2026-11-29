@@ -3,6 +3,8 @@
 // Names, local clock times, and bounded duration phrases stripped before numeric grounding.
 const NAMES = /\b(?:K?N95|FFP2|MERV-?13|PM2\.5|PM10|PM1|NO₂|NO2|CO₂|CO2)\b/gi;
 const CLOCK = /\b\d{1,2}:\d{2}\b/g;
+// Fixed disclosure of the CAMS model grid ("~40–45 km global, 3-hourly"); not a forecast number.
+const CAMS_RESOLUTION = /~?\s*40\s*[-–—]\s*45\s*km(?:\s+global)?(?:,\s*3-hourly)?/gi;
 const MIN_DURATION = /\b(\d+(?:\.\d+)?)(?:\s*(?:[-–—]|to)\s*(\d+(?:\.\d+)?))?\s*(?:-?(?:minutes?|mins?))\b/gi;
 const HR_DURATION = /\b(\d+(?:\.\d+)?)(?:\s*(?:[-–—]|to)\s*(\d+(?:\.\d+)?))?\s*(?:-?(?:hours?|hrs?|h))\b/gi;
 const N95_PCT = /\b(?:K?N95|FFP2|mask|filter)[^.\n]{0,35}?\b95\s*%|\b95\s*%[^.\n]{0,35}?(?:K?N95|FFP2|mask|filter)\b/gi;
@@ -169,7 +171,8 @@ export function unsupportedNumbers(text, facts, profile = null) {
       .replace(N95_PCT, ' ')
       .replace(CIG_22, ' ')
       .replace(NAMES, ' ')
-      .replace(CLOCK, ' '),
+      .replace(CLOCK, ' ')
+      .replace(CAMS_RESOLUTION, ' '),
     facts,
     profile,
   );
@@ -235,7 +238,8 @@ export function unsupportedStepClaims(parsedPlan, facts, profile) {
       .replace(N95_PCT, ' ')
       .replace(CIG_22, ' ')
       .replace(NAMES, ' ')
-      .replace(CLOCK, ' '),
+      .replace(CLOCK, ' ')
+      .replace(CAMS_RESOLUTION, ' '),
     facts,
     profile,
   );

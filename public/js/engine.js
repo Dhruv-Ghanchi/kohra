@@ -411,8 +411,7 @@ export function buildClaims(a, profile = {}) {
   }
 
   const cp = a.communityPulse;
-  const communityNums = [cp?.count ?? 0, cp?.nearest?.pm25, cp?.nearest?.distanceKm, cp?.medianPm25, cp?.minPm25, cp?.maxPm25, cp?.camsPm25].filter((x) => x != null);
-  claims.community_pulse = {
+  const communityNums = [cp?.count ?? 0, cp?.nearest?.pm25, cp?.nearest?.distanceKm, cp?.medianPm25, cp?.minPm25, cp?.maxPm25, cp?.camsPm25].filter((x) => x != null);  claims.community_pulse = {
     coverage: cp?.coverage ?? 'not_configured',
     stationCount: cp?.count ?? 0,
     nearestName: cp?.nearest?.name ?? null,

@@ -417,3 +417,10 @@ test('403 billing rejection records sanitized diagnostic without leaking key and
   assert.match(s.lastDetail, /billing must be enabled/i);
   assert.ok(!s.lastDetail.includes('secret-test-key'));
 });
+
+test('the disclosed CAMS grid (~40–45 km) is not flagged, but a fabricated 45 µg/m³ still is', async () => {
+  const { unsupportedNumbers } = await import('../server/gemini.js');
+  const facts = { pm25: 120, claims: { commute_swap: { km: 8 } } };
+  assert.deepEqual(unsupportedNumbers('Kohra shows CAMS model estimates (~40–45 km global, 3-hourly native interpolated to hourly).', facts), []);
+  assert.deepEqual(unsupportedNumbers('PM2.5 is 45 µg/m³ now.', facts).includes(45), true);
+});
