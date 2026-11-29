@@ -1,17 +1,20 @@
 version: 2
+# Submission rule: the repository must have a single branch (main). Version-update PRs each create a
+# branch, so they are disabled (limit 0). Dependabot security alerts still appear in the Security tab;
+# apply upgrades directly on main and verify with `npm run check` and CI.
 updates:
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
-    groups:
-      minor-and-patch:
-        update-types: [minor, patch]
+    open-pull-requests-limit: 0
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
+    open-pull-requests-limit: 0
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    open-pull-requests-limit: 0

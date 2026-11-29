@@ -464,14 +464,15 @@ select, input[type="number"], .ask input {
   .glossary summary { min-height: 36px; }
   .glossary dl { padding: .6rem .75rem; }
   .glossary dd { font-size: .88rem; }
-  .beats { grid-template-columns: 1fr; gap: .35rem; margin-top: .5rem; }
+  .beats { grid-template-columns: 1fr; gap: .3rem; margin-top: .45rem; }
   .beat {
-    padding: .42rem .65rem; border-radius: 10px; gap: .1rem .5rem;
+    padding: .34rem .65rem; border-radius: 10px; gap: .05rem .5rem;
     display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
   }
-  .beat-k { font-size: .72rem; }
-  .beat-v { font-size: 1rem; }
-  .beat-s { flex-basis: 100%; font-size: .8rem; line-height: 1.28; }
+  /* Tight line boxes: same text sizes, less leading, so Linux/Windows font metrics both fit. */
+  .beat-k { font-size: .72rem; line-height: 1.25; }
+  .beat-v { font-size: 1rem; line-height: 1.2; }
+  .beat-s { flex-basis: 100%; font-size: .8rem; line-height: 1.25; }
   .hero-meta { margin-top: .3rem; gap: .25rem; }
   .freshness { font-size: .78rem; line-height: 1.25; }
   .hero-actions { gap: .4rem; }
