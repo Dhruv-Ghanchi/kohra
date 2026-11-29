@@ -1,0 +1,15 @@
+{
+  "name": "kohra",
+  "version": "1.0.0",
+  "description": "GenAI assistant that helps families plan around winter smog using live air-quality data.",
+  "type": "module",
+  "main": "server.js",
+  "engines": { "node": ">=22.9" },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.js",
+    "dev": "node --env-file-if-exists=.env --watch server.js",
+    "test": "node --test",
+    "check": "node --check server.js && node --test"
+  },
+  "license": "MIT"
+}

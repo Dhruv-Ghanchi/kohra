@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kohra · plan your day around the smog</title>
+  <meta name="description" content="Live air quality, the cleanest hours to go out, indoor air fixes and low-emission swaps for your household.">
+  <meta name="theme-color" content="#23271f">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap">
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="module" src="/js/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="top">
+    <span class="wordmark">kohra</span>
+    <form class="search" id="search" role="search" autocomplete="off">
+      <label for="q" class="sr">Search a city</label>
+      <input id="q" name="q" type="search" placeholder="Search a city" minlength="2" maxlength="60" aria-controls="results" aria-autocomplete="list">
+      <button type="button" id="locate" class="ghost">Use my location</button>
+      <ul id="results" class="results" role="listbox" hidden></ul>
+    </form>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="headline">
+      <canvas id="haze" aria-hidden="true"></canvas>
+      <div class="hero-copy">
+        <p class="place" id="place">Where are you breathing today?</p>
+        <h1 id="headline">Search your city or share your location to see what the air is doing right now.</h1>
+        <p class="sub" id="sub"></p>
+        <p class="status" id="status" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <div class="sections" id="sections" hidden>
+      <section aria-labelledby="h-day">
+        <h2 id="h-day">The next 24 hours</h2>
+        <p class="lede" id="day-lede"></p>
+        <figure class="chart">
+          <svg id="chart" role="img" aria-labelledby="chart-title"></svg>
+          <figcaption id="chart-title"></figcaption>
+        </figure>
+        <details class="data-table">
+          <summary>Show the hourly numbers</summary>
+          <div class="table-wrap"><table id="hour-table"></table></div>
+        </details>
+      </section>
+
+      <section aria-labelledby="h-plan">
+        <h2 id="h-plan">Your plan for today</h2>
+        <form id="profile" class="profile">
+          <fieldset>
+            <legend>Who is at home</legend>
+            <label><input type="checkbox" name="kids"> Children</label>
+            <label><input type="checkbox" name="elderly"> Someone over 65</label>
+            <label><input type="checkbox" name="respiratory"> Asthma, heart or lung condition</label>
+          </fieldset>
+          <fieldset>
+            <legend>Daily routine</legend>
+            <label>Commute by
+              <select name="commute" id="commute-select"></select>
+            </label>
+            <label>One-way distance
+              <span class="unit"><input type="number" name="commuteKm" min="0" max="100" step="0.5" value="8" inputmode="decimal"> km</span>
+            </label>
+            <label>Usual outdoor time
+              <select name="usualHour" id="usual-hour"><option value="">No fixed time</option></select>
+            </label>
+            <label>For how long
+              <select name="activityHours"><option value="1">1 hour</option><option value="2">2 hours</option><option value="3">3 hours</option></select>
+            </label>
+          </fieldset>
+          <fieldset>
+            <legend>Home heating</legend>
+            <label>Heats with
+              <select name="heating">
+                <option value="none">Nothing</option><option value="electric">Electric heater</option>
+                <option value="gas">Gas heater</option><option value="coal">Coal / angithi</option><option value="wood">Wood fire</option>
+              </select>
+            </label>
+          </fieldset>
+          <button type="submit" class="primary" id="plan-btn">Write my plan</button>
+        </form>
+        <div id="plan-out" class="plan" aria-live="polite"></div>
+      </section>
+
+      <section aria-labelledby="h-home">
+        <h2 id="h-home">Inside your home</h2>
+        <p class="lede">What each setup does to the air in one room, using the outdoor reading right now.</p>
+        <form id="indoor" class="indoor-form">
+          <label>Room size
+            <select name="volume"><option value="25">Small bedroom (≈25 m³)</option><option value="35" selected>Bedroom (≈35 m³)</option><option value="60">Living room (≈60 m³)</option></select>
+          </label>
+          <label>Your purifier's CADR
+            <span class="unit"><input type="number" name="cadr" min="0" max="1500" step="10" placeholder="none" inputmode="numeric"> m³/h</span>
+          </label>
+          <fieldset id="sources"><legend>Happening indoors</legend></fieldset>
+        </form>
+        <ul id="indoor-out" class="bars" aria-live="polite"></ul>
+        <p class="note">A DIY filter is a box fan with a MERV-13 or HEPA filter taped to its back. It costs a fraction of a purifier and runs on a fan's power.</p>
+      </section>
+
+      <section aria-labelledby="h-move">
+        <h2 id="h-move">Getting around</h2>
+        <form id="travel" class="travel-form">
+          <label>Instead of <select name="from" id="from-mode"></select></label>
+          <label>try <select name="to" id="to-mode"></select></label>
+          <label>for <span class="unit"><input type="number" name="km" min="0.5" max="100" step="0.5" value="8" inputmode="decimal"> km each way</span></label>
+        </form>
+        <dl id="travel-out" class="impact" aria-live="polite"></dl>
+      </section>
+
+      <section aria-labelledby="h-ask">
+        <h2 id="h-ask">Ask about your air</h2>
+        <div id="chat" class="chat" aria-live="polite"></div>
+        <form id="ask" class="ask">
+          <label for="question" class="sr">Your question</label>
+          <input id="question" name="question" maxlength="400" placeholder="Can my kids play outside after school?" required>
+          <button type="submit" class="primary">Ask</button>
+        </form>
+      </section>
+    </div>
+  </main>
+
+  <footer class="foot">
+    <p>Air and weather data: <a href="https://open-meteo.com/" rel="noopener">Open-Meteo</a> (Copernicus CAMS). These are model estimates for your area, not a street-level monitor. Kohra is not medical advice; follow your doctor and local advisories.</p>
+    <p id="updated"></p>
+  </footer>
+</body>
+</html>
