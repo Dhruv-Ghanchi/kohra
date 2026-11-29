@@ -369,6 +369,8 @@ export function buildClaims(a, profile = {}) {
     const pur = a.indoor.find((r) => r.key === 'purifier');
     const dropPct = shut && diy && shut.pm > 0 ? round((1 - diy.pm / shut.pm) * 100) : 0;
     const purPct = shut && pur && shut.pm > 0 ? round((1 - pur.pm / shut.pm) * 100) : 0;
+    const diyOpenPct = open && diy && open.pm > 0 ? round((1 - diy.pm / open.pm) * 100) : 0;
+    const purOpenPct = open && pur && open.pm > 0 ? round((1 - pur.pm / open.pm) * 100) : 0;
     claims.indoor_room = {
       volume: Math.min(Math.max(Number(profile.volume) || 35, 10), 200),
       cadr: Math.min(Math.max(Number(profile.cadr) || 0, 0), 1500),
@@ -376,10 +378,15 @@ export function buildClaims(a, profile = {}) {
       shutPm: shut?.pm ?? null,
       diyPm: diy?.pm ?? null,
       purifierPm: pur?.pm ?? null,
+      windowOpenAch: 4,
+      windowClosedAch: 0.7,
+      depositionPerHour: 0.2,
       diyDropPct: dropPct,
       purifierDropPct: purPct,
-      nums: [open?.pm, shut?.pm, diy?.pm, pur?.pm, 250, 300, dropPct, purPct, 15].filter((x) => x != null),
-      pcts: [dropPct, purPct].filter((x) => x > 0),
+      diyDropFromOpenPct: diyOpenPct,
+      purifierDropFromOpenPct: purOpenPct,
+      nums: [open?.pm, shut?.pm, diy?.pm, pur?.pm, 250, 300, dropPct, purPct, diyOpenPct, purOpenPct, 15].filter((x) => x != null),
+      pcts: [dropPct, purPct, diyOpenPct, purOpenPct].filter((x) => x > 0),
     };
   }
 
@@ -613,7 +620,7 @@ export function analyze(cond, profile = {}) {
   }
   if (commuteSummary) {
     add('travel', 2, `Try the ${MODES[commuteSummary.toMode].label.toLowerCase()} instead of the ${MODES[commuteSummary.fromMode].label.toLowerCase()}.`,
-      `Roughly, this keeps ${commuteSummary.pmSavedG} g of PM2.5 out of your city’s air and saves ${commuteSummary.co2SavedKg} kg of CO₂ a month (typical Indian-city vehicles, not your exact route).`);
+      `Roughly, this keeps ${commuteSummary.pmSavedG} g of PM2.5 out of your city’s air and saves ${commuteSummary.co2SavedKg} kg of CO₂ per month (typical Indian-city vehicles, not your exact route).`);
   }
   if (pulse.nearest) {
     const summary = pulse.count >= 2

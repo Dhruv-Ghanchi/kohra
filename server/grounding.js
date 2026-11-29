@@ -207,15 +207,64 @@ export function unsupportedNumbers(text, facts, profile = null) {
   }
 
   // Context check: indoor sentences with a % must match indoor reduction %, not outdoor walkSaving %.
-  const indoorPcts = facts?.claims?.indoor_room?.pcts;
-  if (Array.isArray(indoorPcts) && indoorPcts.length) {
-    const indoorAllowed = collectNums(indoorPcts);
-    for (const sentence of cleaned.split(/[.!?\n]+/)) {
-      if (/\b(?:indoor|indoors|room|purifier|box-fan|diy|ventilation)\b/i.test(sentence)) {
+  const room = facts?.claims?.indoor_room;
+  if (room) {
+    const indoorAllowed = collectNums(room.pcts ?? []);
+    const indoorPm = collectNums([
+      room.openPm, room.shutPm, room.diyPm, room.purifierPm,
+      facts.claims.indoor_heating?.pm25WithoutFire, facts.claims.indoor_heating?.pm25WithFire,
+    ]);
+    const cadr = collectNums([room.cadr, 250, 300]);
+    const ach = collectNums([room.windowOpenAch ?? 4, room.windowClosedAch ?? 0.7, room.depositionPerHour ?? 0.2]);
+    for (const sentence of cleaned.split(/[.!?\n;]+/)) {
+      if (/\b(?:indoor|indoors|room|purifier|box-fan|diy|ventilation|cadr|air[- ]changes?)\b/i.test(sentence)) {
         for (const m of sentence.matchAll(/(\d+(?:\.\d+)?)\s*(%|percent)/gi)) {
           const pct = Number(m[1]);
           if (!indoorAllowed.has(pct) && !indoorAllowed.has(Math.round(pct))) bad.push(pct);
         }
+      }
+    }
+
+    for (const sentence of normalized.split(/(?<=[.!?])\s+|\n+|;/)) {
+      if (/\b(?:indoor|indoors|room|purifier|box-fan|diy|ventilation|cadr|air[- ]changes?)\b/i.test(sentence)) {
+        const openBaseline = /\b(?:from|compared\s+(?:with|to)|relative\s+to|versus|vs\.?)\s+(?:the\s+)?(?:open(?:[-\s]+windows?)?|windows?\s+open)\b/i.test(sentence);
+        const shutBaseline = /\b(?:from|compared\s+(?:with|to)|relative\s+to|versus|vs\.?)\s+(?:the\s+)?(?:closed|shut|windows?\s+(?:shut|closed))\b/i.test(sentence);
+        if (openBaseline || shutBaseline) {
+          const baseline = openBaseline ? room.openPm : room.shutPm;
+          const targets = /\b(?:diy|home[- ]made|box[- ]fan|fan filter)\b/i.test(sentence)
+            ? [room.diyPm]
+            : /\b(?:purifier|air cleaner)\b/i.test(sentence)
+              ? [room.purifierPm]
+              : [room.diyPm, room.purifierPm];
+          const expected = new Set(targets
+            .filter((target) => Number.isFinite(baseline) && Number.isFinite(target) && baseline > 0)
+            .map((target) => Math.round((1 - target / baseline) * 100)));
+          for (const m of sentence.matchAll(/(\d+(?:\.\d+)?)\s*(?:%|percent)/gi)) {
+            if (!expected.has(Number(m[1]))) bad.push('indoor percentage baseline mismatch');
+          }
+        }
+
+        for (const m of sentence.matchAll(/(\d+(?:\.\d+)?)\s*(?:µg\/m³|ug\/m3)(?!\w)/gi)) {
+          const n = Number(m[1]);
+          const before = sentence.slice(Math.max(0, m.index - 40), m.index);
+          const explicitlyOutdoor = /\b(?:outdoor|outside|ambient|forecast|street)\b[^,;]{0,30}$/i.test(before);
+          if (!explicitlyOutdoor && !indoorPm.has(n) && !indoorPm.has(Math.round(n))) {
+            bad.push(`indoor PM2.5 value ${n} is not in indoor_room claims`);
+          }
+        }
+
+        for (const m of sentence.matchAll(/(\d+(?:\.\d+)?)\s*(?:m³\/h|m3\/h|m\^3\/h)\b/gi)) {
+          const n = Number(m[1]);
+          if (!cadr.has(n) && !cadr.has(Math.round(n))) bad.push(`indoor CADR ${n} is not in indoor_room claims`);
+        }
+        for (const m of sentence.matchAll(/(\d+(?:\.\d+)?)\s*(?:h\s*(?:\^\s*)?-1|h⁻¹|h-¹|air changes? per hour|ACH\b)/gi)) {
+          const n = Number(m[1]);
+          if (!ach.has(n) && !ach.has(Math.round(n))) bad.push(`indoor air-change rate ${n} is not in indoor_room claims`);
+        }
+
+        const measuredEffect = /\bmeasured\s+(?:effect|output|performance|concentration|PM2\.5)\b/i.test(sentence);
+        const explicitlyDenied = /\b(?:not|no|never|isn't|aren't|wasn't|weren't)\b[^.!?;]{0,24}\b(?:measured|measurement|sensor|reading)\b/i.test(sentence);
+        if (measuredEffect && !explicitlyDenied) bad.push('indoor model estimate described as measured');
       }
     }
   }

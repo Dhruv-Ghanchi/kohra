@@ -364,6 +364,59 @@ test('wrong elapsed hours, imperative walks, and cross-metric US AQI labels are 
   assert.deepEqual(unsupportedNumbers('Saves 47.5 kg CO2 per month and reduces dose by 40 percent per trip.', commuteFacts), []);
 });
 
+test('indoor AI claims bind percentage baselines, PM values, units, and measurement language', () => {
+  const indoorFacts = {
+    pm25: 225.6,
+    claims: {
+      indoor_room: {
+        openPm: 225.6,
+        shutPm: 446.1,
+        diyPm: 49.9,
+        purifierPm: 49.9,
+        cadr: 250,
+        windowOpenAch: 4,
+        windowClosedAch: 0.7,
+        depositionPerHour: 0.2,
+        pcts: [78, 89],
+      },
+      indoor_heating: { pm25WithoutFire: 129, pm25WithFire: 2030 },
+    },
+  };
+
+  assert.deepEqual(
+    unsupportedNumbers('The DIY filter lowers the estimate to 49.9 µg/m³, an 89% reduction from the open-window level.', indoorFacts),
+    ['indoor percentage baseline mismatch'],
+  );
+  assert.deepEqual(
+    unsupportedNumbers('The DIY filter lowers the estimate to 49.9 µg/m³, a 78% reduction from the open-window level.', indoorFacts),
+    [],
+  );
+  assert.deepEqual(
+    unsupportedNumbers('The DIY filter lowers the estimate to 49.9 µg/m³, a 89% reduction compared with windows shut.', indoorFacts),
+    [],
+  );
+  assert.deepEqual(
+    unsupportedNumbers('The purifier improves indoor PM2.5 to 12.2 µg/m³.', indoorFacts),
+    [12.2, 'indoor PM2.5 value 12.2 is not in indoor_room claims'],
+  );
+  assert.deepEqual(
+    unsupportedNumbers('The DIY filter has a CADR of 250 m³/h, while the closed-window rate is 250 h⁻¹.', indoorFacts),
+    ['indoor air-change rate 250 is not in indoor_room claims'],
+  );
+  assert.deepEqual(
+    unsupportedNumbers('The air-change rate is 250 h⁻¹.', { claims: { indoor_room: { cadr: 300, pcts: [] } } }),
+    [250, 'indoor air-change rate 250 is not in indoor_room claims'],
+  );
+  assert.deepEqual(
+    unsupportedNumbers('The measured effect of your purifier brings indoor PM2.5 to 49.9 µg/m³.', indoorFacts),
+    ['indoor model estimate described as measured'],
+  );
+  assert.deepEqual(
+    unsupportedNumbers('In a closed room, coal smoke raises estimated indoor PM2.5 from 129 to 2030 µg/m³.', indoorFacts),
+    [],
+  );
+});
+
 test('claim-bound plan rejects unknown factIds, cross-claim summary numbers, and strips markdown', async () => {
   const { aq, wx } = upstream();
   const cond = normalize(aq, wx, 'Delhi');

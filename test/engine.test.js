@@ -152,7 +152,7 @@ test('coal heater plan matches selected room volume and transport copy notes app
   const a = e.analyze(cond, { heating: 'coal', volume: 60, commute: 'car', commuteKm: 8 });
   assert.match(a.actions.find((x) => x.cat === 'home').why, /60 m³/);
   assert.match(a.actions.find((x) => x.cat === 'travel').why, /typical Indian-city vehicles/i);
-  assert.match(a.actions.find((x) => x.cat === 'travel').why, /a month/i);
+  assert.match(a.actions.find((x) => x.cat === 'travel').why, /per month/i);
 });
 
 test('indoorComponents separates outdoor infiltration from indoor smoke sources', () => {
