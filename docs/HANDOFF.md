@@ -21,3 +21,8 @@
 - `npm run sim:users`: 10 synthetic personas plus 1 attacker against production. All checks passed; see docs/validation/SIMULATED_USERS.md. This is synthetic, not pilot evidence.
 - `npm run a11y:live`: 0 axe WCAG 2.2 AA violations in production at mobile and desktop widths.
 - Still needs people: the 1-week real pilot (PILOT_KIT.md) and the manual NVDA/Narrator pass.
+
+## 2026-11-30
+- Live manual test of getkohra.vercel.app by the project owner: DONE (self-reported by the owner; no written findings recorded).
+- The threshold for households with children, elderly members or a breathing condition is confirmed live: precaution above US AQI 100 (35.4 µg/m³ limit).
+- Still open: a multi-resident pilot (PILOT_KIT.md). A single owner test is not resident evidence.

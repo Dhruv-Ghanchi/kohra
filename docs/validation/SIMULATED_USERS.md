@@ -48,9 +48,11 @@ Fake check-ins went only to a "Simtest" city, so real city feeds were not touche
    Devanagari uses roughly 3-4x more tokens, so the 350-token cap cut them off. The prompts now give
    the band names in Hindi, and Hindi output limits are 1000 tokens for answers and 2000 for plans.
    Rechecked on production with 3 questions for Kolkata: all complete, 1.5-4.2 s, band names in Hindi.
-4. **Policy question:** in Kathmandu (US AQI 144) and Dhaka (US AQI 120), the AI plan path runs
-   because the precaution limit is set at 55.4 µg/m³. Confirm with the pilot partner that this
-   threshold suits households with children.
+4. **Resolved, already in place:** households with children, elderly members or a breathing
+   condition use the stricter limit of 35.4 µg/m³ and switch to precaution above US AQI 100. The
+   Kathmandu and Dhaka personas had no children. Rechecked on production on 2026-11-30 with the same
+   cities and `kids: true`: Dhaka (AQI 118) and Kathmandu (AQI 144) both switched to precaution with
+   the 35.4 limit. Without children, the 55.4 limit applies.
 
 Accessibility (automated, `npm run a11y:live`): 0 axe WCAG 2.2 AA violations at 390 px and 1280 px.
 The page language, `h1`, landmarks (header, search, main, footer) and labelled buttons are present,
