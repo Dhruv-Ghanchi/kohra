@@ -13,25 +13,42 @@ export function redisConfig(env = process.env) {
 }
 
 /** Minimal Upstash REST client: `pipeline([[cmd, ...args], ...])` returns each command's result. */
-export function createRedis({ url, token }, fetchImpl = fetch, { prefix = 'kohra:' } = {}) {
+// After a transport failure, skip Redis for `cooldownMs` so requests fail fast instead of each
+// waiting for the 3 s timeout. Command-level errors (bad args) do not trip the breaker.
+export function createRedis({ url, token }, fetchImpl = fetch, { prefix = 'kohra:', now = Date.now, cooldownMs = 30_000 } = {}) {
+  let downUntil = 0;
   async function pipeline(commands) {
-    const res = await fetchImpl(`${url}/pipeline`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-      body: JSON.stringify(commands),
-      signal: AbortSignal.timeout(3000),
-    });
-    if (!res.ok) throw new Error(`Redis HTTP ${res.status}`);
+    if (now() < downUntil) throw new Error('Redis unavailable (cooling down)');
+    let res;
+    try {
+      res = await fetchImpl(`${url}/pipeline`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify(commands),
+        signal: AbortSignal.timeout(3000),
+      });
+    } catch (err) {
+      downUntil = now() + cooldownMs;
+      throw err;
+    }
+    if (!res.ok) {
+      if (res.status >= 500 || res.status === 401 || res.status === 403) downUntil = now() + cooldownMs;
+      throw new Error(`Redis HTTP ${res.status}`);
+    }
     const out = await res.json();
     return out.map((r) => {
       if (r.error) throw new Error(`Redis: ${r.error}`);
       return r.result;
     });
   }
-  return { pipeline, key: (k) => `${prefix}${k}` };
+  return { pipeline, key: (k) => `${prefix}${k}`, healthy: () => now() >= downUntil };
 }
 
-/** Distributed limiter; falls back to the local limiter if Redis is unreachable (fail-soft, not fail-open). */
+/**
+ * Distributed limiter. If Redis is unreachable it falls back to `fallback`, a per-process limiter
+ * that app.js makes stricter than the shared limit so several instances together stay near the
+ * intended rate (fail-soft and tighter, never fail-open).
+ */
 export function createRedisLimiter(redis, { name, limit, windowMs, fallback }) {
   return async function allow(key) {
     const k = redis.key(`rl:${name}:${String(key ?? 'unknown')}:${Math.floor(Date.now() / windowMs)}`);

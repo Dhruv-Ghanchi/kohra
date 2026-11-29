@@ -51,3 +51,25 @@ test('Redis limiter is shared and falls back locally when Redis fails', async ()
   const broken = createRedisLimiter(createRedis({ url: 'u', token: 't' }, async () => ({ ok: false, status: 500 })), { name: 'x', limit: 1, windowMs: 1000, fallback: () => 'local' });
   assert.equal(await broken('ip'), 'local');
 });
+
+test('Redis breaker fails fast after an outage and recovers after the cooldown', async () => {
+  let t = 1_000_000;
+  let calls = 0;
+  let up = false;
+  const fetchImpl = async () => {
+    calls++;
+    if (!up) throw new Error('ECONNRESET');
+    return { ok: true, status: 200, json: async () => [{ result: 1 }, { result: 1 }] };
+  };
+  const redis = createRedis({ url: 'u', token: 't' }, fetchImpl, { now: () => t, cooldownMs: 30_000 });
+  const allow = createRedisLimiter(redis, { name: 'x', limit: 5, windowMs: 60_000, fallback: () => 'local' });
+  assert.equal(await allow('ip'), 'local');
+  assert.equal(redis.healthy(), false);
+  assert.equal(await allow('ip'), 'local');
+  assert.equal(calls, 1, 'second request skips Redis during the cooldown');
+  up = true;
+  t += 30_000;
+  assert.equal(redis.healthy(), true);
+  assert.equal(await allow('ip'), true);
+  assert.equal(calls, 2);
+});

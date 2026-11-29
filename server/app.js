@@ -24,11 +24,18 @@ export function createApp({ env = process.env, fetchImpl = fetch, stationTimeout
   const communityEnabled = String(env.COMMUNITY_FEED ?? 'on').toLowerCase() !== 'off';
   // Shared Redis state when configured (multi-instance hosting); in-memory otherwise.
   const redisCfg = redisConfig(env);
-  const redis = redisCfg ? createRedis(redisCfg, fetchImpl) : null;
+  const redis = redisCfg ? createRedis(redisCfg, fetchImpl, now ? { now } : {}) : null;
   const community = !communityEnabled ? null : redis ? createRedisCommunityFeed(redis, { now }) : createCommunityFeed({ now });
+  // Without Redis configured (single process) the local limit is the real limit. With Redis
+  // configured but unreachable, each instance counts alone, so its share is cut to a quarter.
+  const DEGRADED_DIVISOR = 4;
   const limiter = (name, opts) => {
-    const local = createLimiter({ ...opts, now });
-    return redis ? createRedisLimiter(redis, { name, ...opts, fallback: local }) : async (key) => local(key);
+    if (!redis) {
+      const local = createLimiter({ ...opts, now });
+      return async (key) => local(key);
+    }
+    const degraded = createLimiter({ ...opts, limit: Math.max(1, Math.floor(opts.limit / DEGRADED_DIVISOR)), now });
+    return createRedisLimiter(redis, { name, ...opts, fallback: degraded });
   };
 
   const dataLimit = createLimiter({ limit: 60, windowMs: 60_000, now });
@@ -78,7 +85,7 @@ export function createApp({ env = process.env, fetchImpl = fetch, stationTimeout
   const routes = {
     'GET /api/health': async ({ query }, ip) => {
       const sensors = Boolean(env.OPENAQ_API_KEY);
-      const base = { ok: true, sensors, community: communityEnabled };
+      const base = { ok: true, sensors, community: communityEnabled, sharedLimits: redis ? (redis.healthy() ? 'redis' : 'degraded-local') : 'local' };
       if (!pool.configured.length) return { ...base, ai: false, aiProvider: pool.preferred, aiStatus: null };
       if (query.get('probe') === '1') {
         if (!(await aiLimit(ip))) throw new v.HttpError(429, AI_BUSY);

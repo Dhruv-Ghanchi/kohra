@@ -40,7 +40,7 @@ before(async () => {
 after(() => { noAi.server.close(); withAi.server.close(); });
 
 test('health reports AI availability', async () => {
-  assert.deepEqual(await (await fetch(`${noAi.base}/api/health`)).json(), { ok: true, ai: false, aiProvider: 'gemini', aiStatus: null, sensors: false, community: true });
+  assert.deepEqual(await (await fetch(`${noAi.base}/api/health`)).json(), { ok: true, ai: false, aiProvider: 'gemini', aiStatus: null, sensors: false, community: true, sharedLimits: 'local' });
   const h = await (await fetch(`${withAi.base}/api/health`)).json();
   assert.equal(h.ai, true);
   assert.equal(h.aiProvider, 'gemini');
@@ -86,6 +86,26 @@ test('rejects bad coordinates and short searches', async () => {
 test('geocode returns trimmed results', async () => {
   const r = await (await fetch(`${noAi.base}/api/geocode?q=Delhi`)).json();
   assert.deepEqual(r.results[0], { name: 'Delhi', region: 'Delhi, India', lat: 28.65, lon: 77.23, countryCode: 'IN' });
+});
+
+test('configured-but-down Redis tightens per-instance limits instead of failing open', async () => {
+  const base = stubFetch(data);
+  let redisCalls = 0;
+  const fetchImpl = async (url, opts) => {
+    if (String(url).startsWith('https://redis.invalid')) { redisCalls++; throw new Error('ECONNREFUSED'); }
+    return base(url, opts);
+  };
+  // Shared limit 8 per 10 min -> 2 per instance while Redis is unreachable.
+  const srv = await serve({ KV_REST_API_URL: 'https://redis.invalid', KV_REST_API_TOKEN: 't', CHECKIN_RATE_PER_10MIN: '8' }, fetchImpl);
+  try {
+    const statuses = [];
+    for (let i = 0; i < 3; i++) statuses.push((await post(srv.base, '/api/community/checkins', { city: 'Delhi', condition: 'smoke', consent: true })).status);
+    assert.equal(statuses[2], 429, `third check-in is limited (got ${statuses.join(',')})`);
+    assert.equal(redisCalls, 1, 'after the first failure Redis is skipped during the cooldown');
+    assert.equal((await (await fetch(`${srv.base}/api/health`)).json()).sharedLimits, 'degraded-local');
+  } finally {
+    srv.server.close();
+  }
 });
 
 test('reverse geocode turns coordinates into a place name at ~1 km precision', async () => {
