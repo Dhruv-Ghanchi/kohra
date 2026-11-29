@@ -1,6 +1,15 @@
 // Typed AI errors. The provider pool uses `failover` to decide whether a second provider
 // may see the same question/profile, and `transient` to choose a circuit-breaker cooldown.
 
+/** A request problem with an HTTP status and a message that is safe to show the client. */
+export class HttpError extends Error {
+  /** @param {number} status @param {string} message */
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
 /** The model answered, but its numbers or health advice failed Kohra's grounding checks. */
 export class GroundingError extends Error {}
 

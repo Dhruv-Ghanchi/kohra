@@ -34,7 +34,7 @@ export const VENDOR = new Map([
   ['/vendor/fonts/bricolage-600.woff2', '@fontsource/bricolage-grotesque/files/bricolage-grotesque-latin-600-normal.woff2'],
   ['/vendor/fonts/bricolage-800.woff2', '@fontsource/bricolage-grotesque/files/bricolage-grotesque-latin-800-normal.woff2'],
   ['/vendor/fonts/bricolage-ext-400.woff2', '@fontsource/bricolage-grotesque/files/bricolage-grotesque-latin-ext-400-normal.woff2'],
-  ['/vendor/fonts/bricolage-ext-600.woff2', '@fontsource/bricolage-grotesque/files/bricolage-grotesque-latin-600-normal.woff2'],
+  ['/vendor/fonts/bricolage-ext-600.woff2', '@fontsource/bricolage-grotesque/files/bricolage-grotesque-latin-ext-600-normal.woff2'],
   ['/vendor/fonts/bricolage-ext-800.woff2', '@fontsource/bricolage-grotesque/files/bricolage-grotesque-latin-ext-800-normal.woff2'],
   ['/vendor/fonts/atkinson-400.woff2', '@fontsource/atkinson-hyperlegible/files/atkinson-hyperlegible-latin-400-normal.woff2'],
   ['/vendor/fonts/atkinson-700.woff2', '@fontsource/atkinson-hyperlegible/files/atkinson-hyperlegible-latin-700-normal.woff2'],

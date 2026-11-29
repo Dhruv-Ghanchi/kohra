@@ -10,6 +10,23 @@ test('band maps US AQI to the right category', () => {
   assert.equal(e.band(301).key, 'hazardous');
 });
 
+test('pmBand follows the EPA 2024 PM2.5 breakpoints, inclusive at each upper bound', () => {
+  const cases = [[0, 'good'], [9, 'good'], [9.1, 'moderate'], [35.4, 'moderate'], [35.5, 'usg'], [55.4, 'usg'],
+    [55.5, 'unhealthy'], [125.4, 'unhealthy'], [125.5, 'very'], [225.4, 'very'], [225.5, 'hazardous'], [900, 'hazardous']];
+  for (const [pm, key] of cases) assert.equal(e.pmBand(pm), key, `${pm} µg/m³`);
+  assert.equal(e.pmBand(e.MODERATE_UPPER_PM), 'moderate');
+  assert.equal(e.pmBand(e.USG_UPPER_PM), 'usg');
+});
+
+test('smog lids only matter above WHO for sensitive households and above Moderate otherwise', () => {
+  assert.equal(e.lidPmFloor(true), e.WHO_24H_PM25);
+  assert.equal(e.lidPmFloor(false), e.MODERATE_UPPER_PM);
+  assert.equal(e.isLid({ blh: e.LID_MAX_BLH_M - 1, wind: e.LID_MAX_WIND_MS - 0.1 }), true);
+  assert.equal(e.isLid({ blh: e.LID_MAX_BLH_M, wind: 0 }), false);
+  assert.equal(e.isLid({ blh: 100, wind: e.LID_MAX_WIND_MS }), false);
+  assert.equal(e.isLid({ blh: null, wind: 0 }), false);
+});
+
 test('compass labels wrap degrees and reject missing directions', () => {
   assert.equal(e.compassLabel(0), 'N');
   assert.equal(e.compassLabel(360), 'N');

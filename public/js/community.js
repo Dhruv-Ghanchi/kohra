@@ -14,6 +14,7 @@ function makeId(now) {
 
 function cleanPlace(value) {
   if (typeof value !== 'string') throw new Error('Choose a city before creating a check-in.');
+  // eslint-disable-next-line no-control-regex -- stripping control characters is the point
   const place = value.normalize('NFC').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim();
   if (place.length < 2 || place.length > 60) throw new Error('The city name must be between 2 and 60 characters.');
   return place;

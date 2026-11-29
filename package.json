@@ -11,6 +11,7 @@
     "start": "node --env-file-if-exists=.env server.js",
     "dev": "node --env-file-if-exists=.env --watch server.js",
     "test": "node --test test/*.test.js",
+    "lint": "eslint .",
     "test:e2e": "node test/e2e.playwright.mjs && node test/e2e-states.playwright.mjs",
     "test:live-ai": "node --env-file-if-exists=.env test/live-ai.mjs",
     "check": "node --check server.js && node --test test/*.test.js",
@@ -35,6 +36,9 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "globals": "^16.5.0",
     "playwright": "^1.65.1"
   }
 }

@@ -113,6 +113,14 @@ try {
   await page.locator('#chart rect[tabindex="0"]').focus();
   await page.keyboard.press('ArrowRight');
   assert.match(await page.locator('#hour-readout').textContent(), /PM2\.5/);
+  assert.equal(await page.locator('#chart rect[aria-pressed="true"]').count(), 1, 'exactly one hour is announced as selected');
+  assert.equal(await page.locator('#chart rect[aria-pressed="true"]').getAttribute('tabindex'), '0', 'the selected hour is the focusable one');
+  await page.keyboard.press('End');
+  const bars = page.locator('#chart rect[role="button"]');
+  assert.equal(await bars.last().evaluate((el) => el === document.activeElement), true, 'End jumps to the last hour');
+  assert.equal(await bars.last().getAttribute('aria-pressed'), 'true');
+  await page.keyboard.press('Home');
+  assert.equal(await bars.first().getAttribute('aria-pressed'), 'true', 'Home jumps to the first hour');
 
   // Household profile + grounding-failure plan fallback MUST keep Q&A enabled and avoid duplicate banners
   await page.locator('label.pill:has-text("Children")').click();

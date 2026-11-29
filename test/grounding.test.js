@@ -477,3 +477,79 @@ test('the disclosed CAMS grid (~40–45 km) is not flagged, but a fabricated 45 
   assert.deepEqual(unsupportedNumbers('Kohra shows CAMS model estimates (~40–45 km global, 3-hourly native interpolated to hourly).', facts), []);
   assert.deepEqual(unsupportedNumbers('PM2.5 is 45 µg/m³ now.', facts).includes(45), true);
 });
+
+/** Stands in for the @google/genai client: each call takes the next scripted outcome. */
+function fakeSdk(outcomes) {
+  const requests = [];
+  const sdkClient = {
+    models: {
+      generateContent: async (req) => {
+        requests.push(req);
+        const next = outcomes[Math.min(requests.length - 1, outcomes.length - 1)];
+        if (next instanceof Error) throw next;
+        return { text: next };
+      },
+    },
+  };
+  return { ai: createGemini({ apiKey: 'k', sdkClient }), requests };
+}
+const sdkError = (status, message) => Object.assign(new Error(message), { status });
+
+test('Gemini SDK path sends the system rules and generation config, and records success', async () => {
+  const { ai, requests } = fakeSdk(['Keep windows shut and stay in.']);
+  assert.equal(await ai.ask(facts, {}, 'how bad?'), 'Keep windows shut and stay in.');
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].model, 'gemini-3.5-flash');
+  assert.match(requests[0].config.systemInstruction, /You are Kohra/);
+  assert.equal(requests[0].config.temperature, 0.4);
+  assert.match(requests[0].contents[0].parts[0].text, /USER_QUESTION_JSON/);
+  assert.equal(ai.status().lastCall, 'ok');
+});
+
+test('Gemini SDK path falls back to the next model on 404/429/503 and keeps it for later calls', async () => {
+  const { ai, requests } = fakeSdk([sdkError(404, 'model not found'), sdkError(503, 'overloaded'), 'Fine.', 'Fine again.']);
+  assert.equal(await ai.ask(facts, {}, 'q'), 'Fine.');
+  assert.deepEqual(requests.map((r) => r.model), ['gemini-3.5-flash', 'gemini-3-flash-preview', 'gemini-3.5-flash-lite']);
+  assert.equal(ai.status().activeModel, 'gemini-3.5-flash-lite');
+  await ai.ask(facts, {}, 'q');
+  assert.equal(requests.at(-1).model, 'gemini-3.5-flash-lite');
+});
+
+test('Gemini SDK path retries one network blip or 5xx, but never a 429 on the last model', async () => {
+  const blip = fakeSdk([new TypeError('fetch failed'), 'Recovered.']);
+  assert.equal(await blip.ai.ask(facts, {}, 'q'), 'Recovered.');
+  assert.equal(blip.requests.length, 2);
+
+  const down = fakeSdk([new TypeError('fetch failed')]);
+  await assert.rejects(down.ai.ask(facts, {}, 'q'), (e) => e.kind === 'network' && /could not be reached/.test(e.message));
+  assert.equal(down.requests.length, 2);
+  assert.equal(down.ai.status().lastCall, 'error unreachable');
+
+  const quota = fakeSdk([sdkError(429, 'Quota exceeded')]);
+  await assert.rejects(quota.ai.ask(facts, {}, 'q'), (e) => e.kind === 'rate_limited' && e.statusCode === 429);
+  assert.equal(quota.requests.length, 5, 'one try per fallback model, no same-model retry');
+  assert.equal(quota.ai.status().lastCall, 'error 429');
+  assert.match(quota.ai.status().lastDetail, /rate-limited or over quota/);
+});
+
+test('Gemini SDK path classifies key and billing rejections and empty answers', async () => {
+  const badKey = fakeSdk([sdkError(400, 'API key not valid. Please pass a valid API key.')]);
+  await assert.rejects(badKey.ai.ask(facts, {}, 'q'), (e) => e.kind === 'auth' && e.statusCode === 400 && e.provider === 'gemini');
+
+  const billing = fakeSdk([sdkError(403, 'This API requires billing (free tier unavailable).')]);
+  await assert.rejects(billing.ai.ask(facts, {}, 'q'), (e) => e.kind === 'auth' && /billing must be enabled/.test(e.message));
+
+  const empty = fakeSdk(['']);
+  await assert.rejects(empty.ai.ask(facts, {}, 'q'), (e) => e.kind === 'empty');
+  assert.equal(empty.requests.length, 1, 'an empty answer is not retried at the transport layer');
+  assert.equal(empty.ai.status().lastCall, 'error empty answer');
+});
+
+test('Groq 400 with an invalid-key message is classified as auth, like Gemini', async () => {
+  const ai = createAI({
+    provider: 'groq',
+    apiKey: 'groq-secret',
+    fetchImpl: async () => ({ ok: false, status: 400, json: async () => ({ error: { message: 'API key not valid' } }) }),
+  });
+  await assert.rejects(ai.ask(facts, {}, 'q'), (e) => e.kind === 'auth' && e.statusCode === 400);
+});

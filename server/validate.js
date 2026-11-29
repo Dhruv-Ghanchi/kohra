@@ -1,5 +1,8 @@
 // Input validation. Anything that reaches the engine or the model passes here.
 import { MODES, SOURCES } from '../public/js/engine.js';
+import { HttpError } from './errors.js';
+
+export { HttpError } from './errors.js';
 
 const num = (v, min, max) => {
   if (v == null || (typeof v === 'string' && !v.trim())) return null;
@@ -17,6 +20,7 @@ export function coords(lat, lon) {
 /** Strips control characters and angle brackets, trims, caps length. */
 export function cleanText(s, max) {
   if (typeof s !== 'string') return '';
+  // eslint-disable-next-line no-control-regex -- stripping control characters is the point
   return s.replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
@@ -43,11 +47,4 @@ export function profile(p = {}) {
     cadr: num(p.cadr, 0, 1500) ?? 0,
     sources: Array.isArray(p.sources) ? p.sources.filter((s) => Object.hasOwn(SOURCES, s)).slice(0, 5) : [],
   };
-}
-
-export class HttpError extends Error {
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-  }
 }

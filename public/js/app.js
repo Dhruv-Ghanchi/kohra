@@ -25,78 +25,44 @@ const cityFeedUi = createCityFeedUi({ state, h, t });
 
 /* ---------- language toggle ---------- */
 
+// Static UI strings: element id → i18n key. Dynamic text (hero, plans, feeds) re-renders below.
+const TEXT_KEYS = {
+  'skip-link': 'skip', 'search-label': 'searchLabel', locate: 'useLocation', 'quick-label': 'tryLive', share: 'shareBtn',
+  'h-map': 'hMap', 'h-community': 'hCommunity', 'community-lede': 'communityLede',
+  'comm-rwa': 'rwaTab', 'comm-school': 'schoolTab', 'comm-copy': 'copyNotice', 'comm-ics': 'addCalendar',
+  'comm-households-label': 'householdsLabel',
+  'checkin-import-title': 'checkinImportTitle', 'checkin-import-save': 'checkinImportSave', 'checkin-import-dismiss': 'checkinDismiss',
+  'checkin-title': 'checkinTitle', 'checkin-explainer': 'checkinExplainer', 'checkin-condition-label': 'checkinCondition',
+  'checkin-consent-label': 'checkinConsent', 'checkin-create': 'checkinCreate', 'checkin-link-label': 'checkinLink',
+  'checkin-share': 'checkinShare', 'checkin-copy': 'checkinCopy', 'checkin-feed-title': 'checkinFeedTitle',
+  'checkin-feed-empty': 'checkinFeedEmpty', 'checkin-clear': 'checkinClear', 'checkin-summary': 'checkinSummary',
+  'indoor-method-title': 'indoorMethodTitle', 'indoor-method-copy': 'indoorMethodCopy',
+  'travel-method-title': 'travelMethodTitle', 'travel-method-copy': 'travelMethodCopy',
+  'ai-safety-note': 'aiSafetyNote', 'h-plan': 'hPlan', 'plan-btn': 'writePlan', 'ai-privacy': 'aiPrivacy',
+  'h-home': 'hHome', 'home-lede': 'homeLede', 'h-move': 'hMove', 'h-ask': 'hAsk', 'ask-btn': 'askBtn', 'ask-mic': 'askMic',
+  'diy-note': 'diyNote', 'travel-note': 'travelNote', 'share-ics': 'addCalendar', 'glossary-title': 'glossaryTitle',
+  'cityfeed-title': 'cityFeedTitle', 'cityfeed-explainer': 'cityFeedExplainer', 'cityfeed-condition-label': 'checkinCondition',
+  'cityfeed-consent-label': 'cityFeedConsent', 'cityfeed-submit': 'cityFeedSubmit', 'cityfeed-list-title': 'cityFeedListTitle',
+  'cityfeed-empty': 'cityFeedEmpty', 'cityfeed-refresh': 'cityFeedRefresh',
+};
+const PLACEHOLDER_KEYS = { q: 'searchPlaceholder', question: 'askPlaceholder' };
+const CONDITION_KEYS = { haze: 'conditionHaze', smoke: 'conditionSmoke', dust: 'conditionDust', clear: 'conditionClear' };
+
 function applyLanguage() {
   const l = state.lang;
   document.documentElement.lang = l;
   $('#lang-toggle').textContent = t(l, 'langBtn');
   $('#lang-toggle').setAttribute('aria-label', t(l, 'langLabel'));
-  $('#skip-link').textContent = t(l, 'skip');
-  $('#search-label').textContent = t(l, 'searchLabel');
-  $('#q').placeholder = t(l, 'searchPlaceholder');
-  $('#locate').textContent = t(l, 'useLocation');
-  $('#quick-label').textContent = t(l, 'tryLive');
-  $('#share').textContent = t(l, 'shareBtn');
-  $('#h-day').textContent = state.chartHours === 48 ? t(l, 'hDay48') : t(l, 'hDay24');
-  $('#h-map').textContent = t(l, 'hMap');
-  $('#h-community').textContent = t(l, 'hCommunity');
-  $('#community-lede').textContent = t(l, 'communityLede');
-  $('#comm-rwa').textContent = t(l, 'rwaTab');
-  $('#comm-school').textContent = t(l, 'schoolTab');
-  $('#comm-copy').textContent = t(l, 'copyNotice');
-  $('#comm-ics').textContent = t(l, 'addCalendar');
-  $('#checkin-import-title').textContent = t(l, 'checkinImportTitle');
-  $('#checkin-import-save').textContent = t(l, 'checkinImportSave');
-  $('#checkin-import-dismiss').textContent = t(l, 'checkinDismiss');
-  $('#checkin-title').textContent = t(l, 'checkinTitle');
-  $('#checkin-explainer').textContent = t(l, 'checkinExplainer');
-  $('#checkin-condition-label').textContent = t(l, 'checkinCondition');
-  for (const [condition, key] of Object.entries({
-    haze: 'conditionHaze', smoke: 'conditionSmoke', dust: 'conditionDust', clear: 'conditionClear',
-  })) {
-    $('#checkin-condition').querySelector(`option[value="${condition}"]`).textContent = t(l, key);
+  for (const [id, key] of Object.entries(TEXT_KEYS)) $(`#${id}`).textContent = t(l, key);
+  for (const [id, key] of Object.entries(PLACEHOLDER_KEYS)) $(`#${id}`).placeholder = t(l, key);
+  for (const select of ['#checkin-condition', '#cityfeed-condition']) {
+    for (const [condition, key] of Object.entries(CONDITION_KEYS)) {
+      $(select).querySelector(`option[value="${condition}"]`).textContent = t(l, key);
+    }
   }
-  $('#checkin-consent-label').textContent = t(l, 'checkinConsent');
-  $('#checkin-create').textContent = t(l, 'checkinCreate');
-  $('#checkin-link-label').textContent = t(l, 'checkinLink');
-  $('#checkin-share').textContent = t(l, 'checkinShare');
-  $('#checkin-copy').textContent = t(l, 'checkinCopy');
-  $('#checkin-feed-title').textContent = t(l, 'checkinFeedTitle');
-  $('#checkin-feed-empty').textContent = t(l, 'checkinFeedEmpty');
-  $('#checkin-clear').textContent = t(l, 'checkinClear');
-  $('#indoor-method-title').textContent = t(l, 'indoorMethodTitle');
-  $('#indoor-method-copy').textContent = t(l, 'indoorMethodCopy');
-  $('#travel-method-title').textContent = t(l, 'travelMethodTitle');
-  $('#travel-method-copy').textContent = t(l, 'travelMethodCopy');
-  $('#ai-safety-note').textContent = t(l, 'aiSafetyNote');
-  $('#h-plan').textContent = t(l, 'hPlan');
-  $('#plan-btn').textContent = t(l, 'writePlan');
-  $('#ai-privacy').textContent = t(l, 'aiPrivacy');
-  $('#h-home').textContent = t(l, 'hHome');
-  $('#home-lede').textContent = t(l, 'homeLede');
-  $('#h-move').textContent = t(l, 'hMove');
-  $('#h-ask').textContent = t(l, 'hAsk');
-  $('#question').placeholder = t(l, 'askPlaceholder');
-  $('#ask-btn').textContent = t(l, 'askBtn');
-  $('#ask-mic').textContent = t(l, 'askMic');
-  $('#checkin-summary').textContent = t(l, 'checkinSummary');
-  $('#comm-households-label').textContent = t(l, 'householdsLabel');
-  $('#diy-note').textContent = t(l, 'diyNote');
-  $('#travel-note').textContent = t(l, 'travelNote');
-  $('#share-ics').textContent = t(l, 'addCalendar');
-  $('#glossary-title').textContent = t(l, 'glossaryTitle');
+  $('#h-day').textContent = state.chartHours === 48 ? t(l, 'hDay48') : t(l, 'hDay24');
   $('#glossary-list').replaceChildren(...t(l, 'glossary').flatMap(([term, def]) => [h('dt', {}, term), h('dd', {}, def)]));
   communityCheckinUi.render();
-  $('#cityfeed-title').textContent = t(l, 'cityFeedTitle');
-  $('#cityfeed-explainer').textContent = t(l, 'cityFeedExplainer');
-  $('#cityfeed-condition-label').textContent = t(l, 'checkinCondition');
-  for (const [condition, key] of Object.entries({ haze: 'conditionHaze', smoke: 'conditionSmoke', dust: 'conditionDust', clear: 'conditionClear' })) {
-    $('#cityfeed-condition').querySelector(`option[value="${condition}"]`).textContent = t(l, key);
-  }
-  $('#cityfeed-consent-label').textContent = t(l, 'cityFeedConsent');
-  $('#cityfeed-submit').textContent = t(l, 'cityFeedSubmit');
-  $('#cityfeed-list-title').textContent = t(l, 'cityFeedListTitle');
-  $('#cityfeed-empty').textContent = t(l, 'cityFeedEmpty');
-  $('#cityfeed-refresh').textContent = t(l, 'cityFeedRefresh');
   if (state.cond) cityFeedUi.render();
   if (!state.cond) {
     $('#place').textContent = t(l, 'initialPlace');
@@ -109,8 +75,6 @@ function applyLanguage() {
     }
   }
 }
-
-/* ---------- AI health status ---------- */
 
 /* ---------- saved places ---------- */
 

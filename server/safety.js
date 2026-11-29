@@ -7,6 +7,15 @@ export function hasOutdoorTopic(question) {
   return OUTDOOR_TOPIC.test(String(question));
 }
 
+/** "7am tomorrow at 41.0 µg/m³" (or the Hindi equivalent) for a forecast window's best hour. */
+function windowText(window, nowT, lang) {
+  const estimateTime = when(window.best.t, nowT);
+  const pm = `${Number(window.best.avg).toFixed(1)} µg/m³`;
+  if (lang !== 'hi') return `${estimateTime} at ${pm}`;
+  const [clock, day] = estimateTime.split(' ');
+  return `${day === 'tomorrow' ? 'कल' : 'आज'} ${clock} बजे, ${pm}`;
+}
+
 export function ruleBasedOutdoorAnswer(question, analysis, lang = 'en') {
   if (!analysis || !hasOutdoorTopic(question)) return null;
 
@@ -17,14 +26,7 @@ export function ruleBasedOutdoorAnswer(question, analysis, lang = 'en') {
   if (!unsafe) return null;
 
   const window = useTomorrow ? analysis.tomorrowOutdoor : analysis.outdoor;
-  const estimateTime = window ? when(window.best.t, analysis.nowT) : '';
-  const [clock, day] = estimateTime.split(' ');
-  const pm = window ? `${Number(window.best.avg).toFixed(1)} µg/m³` : '';
-  const estimatedWindow = window
-    ? lang === 'hi'
-      ? `${day === 'tomorrow' ? 'कल' : 'आज'} ${clock} बजे, ${pm}`
-      : `${estimateTime} at ${pm}`
-    : null;
+  const estimatedWindow = window ? windowText(window, analysis.nowT, lang) : null;
   const aboveThreshold = window && analysis.outdoorThresholdPm25 != null
     && window.best.avg > analysis.outdoorThresholdPm25;
 

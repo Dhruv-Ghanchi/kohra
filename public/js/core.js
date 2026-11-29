@@ -1,7 +1,9 @@
 // Shared browser helpers and state for Kohra's vanilla ES-module frontend (no build step).
+import { WHO_24H_PM25 } from './engine.js';
 
+export { pmBand } from './engine.js';
 export const $ = (s) => document.querySelector(s);
-export const WHO_24H = 15;
+export const WHO_24H = WHO_24H_PM25;
 export const STORE = 'kohra:v1';
 export const state = {
   loc: null,
@@ -21,7 +23,6 @@ export const aiLabel = (provider = state.aiProvider) => (provider === 'groq' ? '
 export const hhmm = (ts) => ts.slice(11, 16);
 export const fmt = (n, d = 0) => (n == null ? '–' : Number(n).toFixed(d));
 export const status = (msg) => { $('#status').textContent = msg; };
-export const pmBand = (pm) => (pm <= 9 ? 'good' : pm <= 35.4 ? 'moderate' : pm <= 55.4 ? 'usg' : pm <= 125.4 ? 'unhealthy' : pm <= 225.4 ? 'very' : 'hazardous');
 
 /** Safe element builder: text only ever goes through textContent. */
 export function h(tag, attrs = {}, ...kids) {

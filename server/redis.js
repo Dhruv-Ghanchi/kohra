@@ -2,9 +2,11 @@
 // REST client, a Redis-backed community feed, and distributed fixed-window rate limits.
 // Enabled when UPSTASH_REDIS_REST_URL/TOKEN (or Vercel's KV_REST_API_URL/TOKEN) are set; otherwise
 // the app keeps its in-memory, per-process implementations.
-import { randomUUID, createHash } from 'node:crypto';
-import { HttpError } from './validate.js';
-import { CheckinInput, CityName, CONDITIONS, cityKey, TTL_MS } from './community.js';
+import { createHash } from 'node:crypto';
+import { HttpError } from './errors.js';
+import {
+  assertCheckinId, checkinView, cityKey, feedPage, newCheckin, parseCheckin, parseCity, reporterTag, TTL_MS,
+} from './community.js';
 
 export function redisConfig(env = process.env) {
   const url = env.UPSTASH_REDIS_REST_URL || env.KV_REST_API_URL;
@@ -41,7 +43,13 @@ export function createRedis({ url, token }, fetchImpl = fetch, { prefix = 'kohra
       return r.result;
     });
   }
-  return { pipeline, key: (k) => `${prefix}${k}`, healthy: () => now() >= downUntil };
+  return {
+    pipeline,
+    key: (k) => `${prefix}${k}`,
+    healthy: () => now() >= downUntil,
+    // Shared by every instance, never the token itself: keys the reporter de-duplication HMAC.
+    tagSecret: createHash('sha256').update(`kohra-report-tag:${token}`).digest(),
+  };
 }
 
 /**
@@ -49,9 +57,9 @@ export function createRedis({ url, token }, fetchImpl = fetch, { prefix = 'kohra
  * that app.js makes stricter than the shared limit so several instances together stay near the
  * intended rate (fail-soft and tighter, never fail-open).
  */
-export function createRedisLimiter(redis, { name, limit, windowMs, fallback }) {
+export function createRedisLimiter(redis, { name, limit, windowMs, fallback, now = Date.now }) {
   return async function allow(key) {
-    const k = redis.key(`rl:${name}:${String(key ?? 'unknown')}:${Math.floor(Date.now() / windowMs)}`);
+    const k = redis.key(`rl:${name}:${String(key ?? 'unknown')}:${Math.floor(now() / windowMs)}`);
     try {
       const [count] = await redis.pipeline([['INCR', k], ['PEXPIRE', k, String(windowMs)]]);
       return Number(count) <= limit;
@@ -62,10 +70,10 @@ export function createRedisLimiter(redis, { name, limit, windowMs, fallback }) {
   };
 }
 
-const view = (item) => ({ id: item.id, city: item.city, condition: item.condition, createdAt: new Date(item.createdAtMs).toISOString(), expiresAt: new Date(item.expiresAtMs).toISOString() });
-
 /** Same contract as createCommunityFeed, but async and shared across instances. */
-export function createRedisCommunityFeed(redis, { now = Date.now, ttlMs = TTL_MS, hideAfterReports = 3, perCityLimit = 50 } = {}) {
+export function createRedisCommunityFeed(redis, {
+  now = Date.now, ttlMs = TTL_MS, hideAfterReports = 3, perCityLimit = 50, secret = redis.tagSecret,
+} = {}) {
   const itemKey = (id) => redis.key(`ci:${id}`);
   const cityIdx = (key) => redis.key(`city:${key}`);
   const repKey = (id) => redis.key(`rep:${id}`);
@@ -75,10 +83,8 @@ export function createRedisCommunityFeed(redis, { now = Date.now, ttlMs = TTL_MS
   };
 
   async function add(body) {
-    const parsed = CheckinInput.safeParse(body);
-    if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message ?? 'Invalid check-in.');
     const t = now();
-    const item = { id: randomUUID(), city: parsed.data.city, key: cityKey(parsed.data.city), condition: parsed.data.condition, createdAtMs: t, expiresAtMs: t + ttlMs, hidden: false };
+    const item = newCheckin(parseCheckin(body), t, ttlMs);
     try {
       await redis.pipeline([
         ['SET', itemKey(item.id), JSON.stringify(item), 'PX', String(ttlMs)],
@@ -87,36 +93,33 @@ export function createRedisCommunityFeed(redis, { now = Date.now, ttlMs = TTL_MS
         ['PEXPIRE', cityIdx(item.key), String(ttlMs)],
       ]);
     } catch (err) { throw unavailable(err); }
-    return view(item);
+    return checkinView(item);
   }
 
   async function list(city) {
-    const parsed = CityName.safeParse(city ?? '');
-    if (!parsed.success) throw new HttpError(400, 'Give a city name (letters only).');
+    const name = parseCity(city);
     const t = now();
     let items = [];
     try {
-      const [ids] = await redis.pipeline([['ZRANGE', cityIdx(cityKey(parsed.data)), '+inf', String(t - ttlMs), 'BYSCORE', 'REV', 'LIMIT', '0', String(perCityLimit * 2)]]);
+      const [ids] = await redis.pipeline([['ZRANGE', cityIdx(cityKey(name)), '+inf', String(t - ttlMs), 'BYSCORE', 'REV', 'LIMIT', '0', String(perCityLimit * 2)]]);
       if (ids?.length) {
         const [raw] = await redis.pipeline([['MGET', ...ids.map(itemKey)]]);
         items = raw.filter(Boolean).map((s) => JSON.parse(s)).filter((i) => !i.hidden && i.expiresAtMs > t);
       }
     } catch (err) { throw unavailable(err); }
-    items = items.sort((a, b) => b.createdAtMs - a.createdAtMs).slice(0, perCityLimit).map(view);
-    const counts = Object.fromEntries(CONDITIONS.map((c) => [c, items.filter((i) => i.condition === c).length]));
-    return { city: parsed.data, items, counts, ttlHours: Math.round(ttlMs / 3600_000), kind: 'resident-reported', verified: false };
+    return feedPage(name, items.sort((a, b) => b.createdAtMs - a.createdAtMs).slice(0, perCityLimit).map(checkinView), ttlMs);
   }
 
   async function report(id, reporter) {
-    if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) throw new HttpError(400, 'Unknown check-in.');
+    assertCheckinId(id);
     let item;
     try {
       const [raw] = await redis.pipeline([['GET', itemKey(id)]]);
       item = raw ? JSON.parse(raw) : null;
     } catch (err) { throw unavailable(err); }
     if (!item || item.hidden || item.expiresAtMs <= now()) throw new HttpError(404, 'This check-in has expired or was already removed.');
-    // Only a salted hash of the reporter is kept, and only until the item expires.
-    const hash = createHash('sha256').update(`${id}:${reporter}`).digest('base64url').slice(0, 16);
+    // Only a keyed tag of the reporter is kept, and only until the item expires.
+    const hash = reporterTag(secret, id, reporter);
     const remaining = String(Math.max(1, item.expiresAtMs - now()));
     try {
       const [, , size] = await redis.pipeline([['SADD', repKey(id), hash], ['PEXPIRE', repKey(id), remaining], ['SCARD', repKey(id)]]);

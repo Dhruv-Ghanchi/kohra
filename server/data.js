@@ -1,6 +1,7 @@
 // Live data from Open-Meteo (CAMS air quality + weather). No API key needed.
 // Optional OpenAQ v3 ground-station enrichment when OPENAQ_API_KEY is set.
 import { z } from 'zod';
+import { cleanText } from './validate.js';
 
 const AQ_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality';
 const WX_URL = 'https://api.open-meteo.com/v1/forecast';
@@ -101,6 +102,72 @@ const unavailableStations = (reason, extra = {}) => ({
   ...extra,
 });
 
+const emptyStations = (reason, coverage, totalFound, staleCount) => ({
+  available: true, reason, coverage, partial: false, totalFound, staleCount, items: [],
+});
+
+/** Locations with a PM2.5 sensor that reported after `cutoffMs`, nearest first. */
+function freshCandidates(results, cutoffMs) {
+  const candidates = [];
+  let staleCount = 0;
+  for (const loc of results) {
+    const pmSensor = (loc.sensors ?? []).find((s) => s.parameter?.id === 2 || s.parameter?.name === 'pm25');
+    if (!pmSensor || !loc.coordinates) continue;
+    const lastMs = Date.parse(loc.datetimeLast?.utc ?? '');
+    if (!Number.isFinite(lastMs) || lastMs < cutoffMs) {
+      staleCount += 1;
+      continue;
+    }
+    candidates.push({ loc, pmSensor });
+  }
+  candidates.sort((a, b) => (a.loc.distance ?? 1e9) - (b.loc.distance ?? 1e9));
+  return { candidates, staleCount };
+}
+
+/** One station's /latest answer → a public item, `{ stale: true }` for an old reading, or null when absent. */
+function stationReading(loc, pmSensor, latest, cutoffMs) {
+  const hit = (latest.results ?? []).find((r) => r.sensorsId === pmSensor.id);
+  const readingMs = Date.parse(hit?.datetime?.utc ?? '');
+  if (!hit || typeof hit.value !== 'number' || hit.value < 0 || !Number.isFinite(readingMs) || readingMs < cutoffMs) {
+    return hit ? { stale: true } : null;
+  }
+  return {
+    id: loc.id,
+    name: loc.name || 'Monitoring station',
+    lat: loc.coordinates.latitude,
+    lon: loc.coordinates.longitude,
+    distanceKm: typeof loc.distance === 'number' ? Math.round((loc.distance / 1000) * 10) / 10 : null,
+    pm25: Math.round(hit.value * 10) / 10,
+    updatedAt: hit.datetime.utc,
+  };
+}
+
+/** Combines per-station readings into the coverage summary the UI and engine expect. */
+function stationsResult(readings, { totalFound, staleCount: listStale, aborted }) {
+  const items = readings.filter((r) => r && !r.failed && !r.stale);
+  const partial = readings.some((r) => r?.failed);
+  const staleCount = listStale + readings.filter((r) => r?.stale).length;
+  if (aborted && !items.length) return unavailableStations('timeout', { totalFound, staleCount });
+  const coverage = !items.length
+    ? (partial ? 'error' : 'stale_only')
+    : (partial || staleCount > 0 ? 'partial' : 'live');
+  return {
+    available: true,
+    reason: aborted ? 'timeout' : items.length ? 'ok' : 'no_recent_readings',
+    coverage,
+    partial: partial || aborted,
+    totalFound,
+    staleCount,
+    items,
+  };
+}
+
+function stationFailureReason(error) {
+  if (error?.name === 'TimeoutError' || error?.name === 'AbortError') return 'timeout';
+  if (error?.code === 'UPSTREAM_SCHEMA_INVALID') return 'invalid_response';
+  return Number.isInteger(error?.status) ? `http_${error.status}` : 'unreachable';
+}
+
 export function createDataSource(fetchImpl = fetch, { openaqKey = '', stationTimeoutMs = 2500 } = {}) {
   const cache = new Map();
   const inFlight = new Map();
@@ -139,93 +206,22 @@ export function createDataSource(fetchImpl = fetch, { openaqKey = '', stationTim
         OpenAQLocationsSchema,
       );
       const results = json.results ?? [];
-      const candidates = [];
-      let staleCount = 0;
-      for (const loc of results) {
-        const pmSensor = (loc.sensors ?? []).find((s) => s.parameter?.id === 2 || s.parameter?.name === 'pm25');
-        const coords = loc.coordinates;
-        if (!pmSensor || !coords) continue;
-        const lastMs = Date.parse(loc.datetimeLast?.utc ?? '');
-        if (!Number.isFinite(lastMs) || lastMs < cutoffMs) {
-          staleCount += 1;
-          continue;
-        }
-        candidates.push({ loc, pmSensor });
-      }
-      candidates.sort((a, b) => (a.loc.distance ?? 1e9) - (b.loc.distance ?? 1e9));
+      const { candidates, staleCount } = freshCandidates(results, cutoffMs);
+      if (!results.length) return emptyStations('no_stations', 'no_stations', 0, 0);
+      if (!candidates.length) return emptyStations('no_recent_readings', 'stale_only', results.length, staleCount);
 
-      if (!results.length) {
-        return {
-          available: true,
-          reason: 'no_stations',
-          coverage: 'no_stations',
-          partial: false,
-          totalFound: 0,
-          staleCount: 0,
-          items: [],
-        };
-      }
-
-      if (!candidates.length) {
-        return {
-          available: true,
-          reason: 'no_recent_readings',
-          coverage: 'stale_only',
-          partial: false,
-          totalFound: results.length,
-          staleCount,
-          items: [],
-        };
-      }
-
-      let partial = false;
-      const sliced = candidates.slice(0, 6);
-      const items = await Promise.all(sliced.map(async ({ loc, pmSensor }) => {
+      // Each station's latest reading is a separate request; one failing marks the set partial.
+      const readings = await Promise.all(candidates.slice(0, 6).map(async ({ loc, pmSensor }) => {
         try {
           const latest = await getJson(`${OPENAQ_URL}/${loc.id}/latest`, hdrs, signal, OpenAQLatestSchema);
-          const hit = (latest.results ?? []).find((r) => r.sensorsId === pmSensor.id);
-          const readingMs = Date.parse(hit?.datetime?.utc ?? '');
-          if (!hit || typeof hit.value !== 'number' || hit.value < 0 || !Number.isFinite(readingMs) || readingMs < cutoffMs) {
-            if (hit) staleCount += 1;
-            return null;
-          }
-          return {
-            id: loc.id,
-            name: loc.name || 'Monitoring station',
-            lat: loc.coordinates.latitude,
-            lon: loc.coordinates.longitude,
-            distanceKm: typeof loc.distance === 'number' ? Math.round((loc.distance / 1000) * 10) / 10 : null,
-            pm25: Math.round(hit.value * 10) / 10,
-            updatedAt: hit.datetime.utc,
-          };
+          return stationReading(loc, pmSensor, latest, cutoffMs);
         } catch {
-          partial = true;
-          return null;
+          return { failed: true };
         }
       }));
-      const currentItems = items.filter(Boolean);
-      if (signal?.aborted && !currentItems.length) {
-        return unavailableStations('timeout', { totalFound: results.length, staleCount });
-      }
-      const coverage = !currentItems.length
-        ? (partial ? 'error' : 'stale_only')
-        : (partial || staleCount > 0 ? 'partial' : 'live');
-      return {
-        available: true,
-        reason: signal?.aborted ? 'timeout' : currentItems.length ? 'ok' : 'no_recent_readings',
-        coverage,
-        partial: partial || Boolean(signal?.aborted),
-        totalFound: results.length,
-        staleCount,
-        items: currentItems,
-      };
+      return stationsResult(readings, { totalFound: results.length, staleCount, aborted: Boolean(signal?.aborted) });
     } catch (error) {
-      const reason = error?.name === 'TimeoutError' || error?.name === 'AbortError'
-        ? 'timeout'
-        : error?.code === 'UPSTREAM_SCHEMA_INVALID'
-          ? 'invalid_response'
-          : Number.isInteger(error?.status) ? `http_${error.status}` : 'unreachable';
-      return unavailableStations(reason);
+      return unavailableStations(stationFailureReason(error));
     }
   }
 
@@ -288,7 +284,7 @@ export function createDataSource(fetchImpl = fetch, { openaqKey = '', stationTim
       const city = a.city || a.town || a.village || a.municipality || a.county || a.state_district || a.state || '';
       const local = a.suburb || a.neighbourhood || a.city_district || a.quarter || '';
       const name = [local, city].filter(Boolean).filter((x, i, arr) => arr.indexOf(x) === i).join(', ');
-      out = { name: name ? name.replace(/[\u0000-\u001f\u007f<>]/g, ' ').trim().slice(0, 60) : null, countryCode: String(a.country_code || '').toUpperCase().slice(0, 2) };
+      out = { name: cleanText(name, 60) || null, countryCode: String(a.country_code || '').toUpperCase().slice(0, 2) };
       if (reverseCache.size >= MAX_ENTRIES) reverseCache.delete(reverseCache.keys().next().value);
       reverseCache.set(key, out);
     } catch (err) {

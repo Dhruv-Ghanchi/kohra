@@ -1,4 +1,12 @@
+# Keep the build context small and free of secrets: remote builders (Cloud Build, CI) upload all of it.
 .git
-.env
+.github
+.vercel
+.env*
+!.env.example
+node_modules
+vercel-static
+*.log
 test
+docs
 *.md

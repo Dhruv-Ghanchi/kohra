@@ -5,20 +5,21 @@ import { createRedis, createRedisCommunityFeed, createRedisLimiter, redisConfig 
 // Tiny in-process stand-in for the Upstash REST pipeline (only the commands Kohra uses).
 function fakeUpstash() {
   const kv = new Map(); const z = new Map(); const sets = new Map();
+  const commands = {
+    SET: (k, v) => { kv.set(k, v); return 'OK'; },
+    GET: (k) => kv.get(k) ?? null,
+    MGET: (...keys) => keys.map((k) => kv.get(k) ?? null),
+    INCR: (k) => { const n = Number(kv.get(k) ?? 0) + 1; kv.set(k, String(n)); return n; },
+    PEXPIRE: () => 1,
+    ZADD: (k, score, id) => { const m = z.get(k) ?? new Map(); m.set(id, Number(score)); z.set(k, m); return 1; },
+    ZREMRANGEBYSCORE: (k, _min, max) => { const m = z.get(k); if (m) for (const [id, s] of m) if (s <= Number(max)) m.delete(id); return 0; },
+    ZRANGE: (k, _start, min) => [...(z.get(k) ?? new Map())].filter(([, s]) => s >= Number(min)).sort((x, y) => y[1] - x[1]).map(([id]) => id),
+    SADD: (k, v) => { const s = sets.get(k) ?? new Set(); const had = s.has(v); s.add(v); sets.set(k, s); return had ? 0 : 1; },
+    SCARD: (k) => sets.get(k)?.size ?? 0,
+  };
   const run = ([cmd, ...a]) => {
-    switch (cmd) {
-      case 'SET': kv.set(a[0], a[1]); return 'OK';
-      case 'GET': return kv.get(a[0]) ?? null;
-      case 'MGET': return a.map((k) => kv.get(k) ?? null);
-      case 'INCR': { const n = Number(kv.get(a[0]) ?? 0) + 1; kv.set(a[0], String(n)); return n; }
-      case 'PEXPIRE': return 1;
-      case 'ZADD': { const m = z.get(a[0]) ?? new Map(); m.set(a[2], Number(a[1])); z.set(a[0], m); return 1; }
-      case 'ZREMRANGEBYSCORE': { const m = z.get(a[0]); if (m) for (const [id, s] of m) if (s <= Number(a[2])) m.delete(id); return 0; }
-      case 'ZRANGE': { const m = z.get(a[0]) ?? new Map(); const min = Number(a[2]); return [...m].filter(([, s]) => s >= min).sort((x, y) => y[1] - x[1]).map(([id]) => id); }
-      case 'SADD': { const s = sets.get(a[0]) ?? new Set(); const had = s.has(a[1]); s.add(a[1]); sets.set(a[0], s); return had ? 0 : 1; }
-      case 'SCARD': return sets.get(a[0])?.size ?? 0;
-      default: throw new Error(`unsupported ${cmd}`);
-    }
+    if (!Object.hasOwn(commands, cmd)) throw new Error(`unsupported ${cmd}`);
+    return commands[cmd](...a);
   };
   return async (url, init) => ({ ok: true, json: async () => JSON.parse(init.body).map((c) => ({ result: run(c) })) });
 }
@@ -72,4 +73,32 @@ test('Redis breaker fails fast after an outage and recovers after the cooldown',
   assert.equal(redis.healthy(), true);
   assert.equal(await allow('ip'), true);
   assert.equal(calls, 2);
+});
+test('Redis limiter windows follow the injected clock, so a new window starts a fresh count', async () => {
+  let t = 120_000;
+  const allow = createRedisLimiter(createRedis({ url: 'u', token: 't' }, fakeUpstash()), { name: 'x', limit: 1, windowMs: 60_000, fallback: () => 'local', now: () => t });
+  assert.equal(await allow('ip'), true);
+  assert.equal(await allow('ip'), false);
+  t += 60_000;
+  assert.equal(await allow('ip'), true, 'next window');
+});
+
+test('stored report tags are keyed per deployment and cannot be matched by hashing a guessed IP', async () => {
+  const fetchImpl = fakeUpstash();
+  const sadd = [];
+  const spy = async (url, init) => {
+    for (const [cmd, , member] of JSON.parse(init.body)) if (cmd === 'SADD') sadd.push(member);
+    return fetchImpl(url, init);
+  };
+  const feed = createRedisCommunityFeed(createRedis({ url: 'u', token: 'deploy-a' }, spy));
+  const other = createRedisCommunityFeed(createRedis({ url: 'u', token: 'deploy-b' }, spy));
+  const item = await feed.add({ city: 'Delhi', condition: 'haze', consent: true });
+  await feed.report(item.id, '203.0.113.7');
+  await other.report(item.id, '203.0.113.7');
+  const { createHash } = await import('node:crypto');
+  const naive = createHash('sha256').update(`${item.id}:203.0.113.7`).digest('base64url').slice(0, 16);
+  assert.equal(sadd.length, 2);
+  assert.ok(!sadd.includes(naive), 'not an unkeyed hash of id:ip');
+  assert.ok(sadd.every((tag) => !tag.includes('203.0.113.7')));
+  assert.notEqual(sadd[0], sadd[1], 'a different deployment secret gives a different tag');
 });

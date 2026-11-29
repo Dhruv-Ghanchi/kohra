@@ -201,7 +201,7 @@ test('circuit breaker skips an open provider and retries it after the cooldown',
 });
 
 test('circuit opens after the threshold and the open provider is skipped', async () => {
-  let clock = Date.now();
+  const clock = Date.now();
   const fetchImpl = scripted({ gemini: () => json({}, 503), groq: () => json({}, 503) });
   const srv = await serve(BOTH, fetchImpl, { now: () => clock, breaker: { threshold: 2, transientCooldownMs: 30_000 } });
   try {

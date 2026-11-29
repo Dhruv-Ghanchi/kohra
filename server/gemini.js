@@ -88,6 +88,40 @@ function openAiSchema(schema) {
 }
 
 const GROQ_PLAN_SCHEMA = openAiSchema(PLAN_SCHEMA);
+const GROQ_JSON_SHAPE_NOTE = 'Return only valid JSON with summary (string) and steps (array of {factId, when, category, action, impact}). category must be outdoor, indoor, travel, home, or community.';
+
+/** Translates a Gemini-shaped request body into Groq's OpenAI-compatible chat request. */
+function groqRequest(body, model) {
+  const config = body.generationConfig ?? {};
+  const messages = [
+    { role: 'system', content: SYSTEM },
+    ...(body.contents ?? []).map(({ role, parts }) => ({
+      role: role === 'model' ? 'assistant' : role,
+      content: (parts ?? []).map((part) => part.text ?? '').join('\n'),
+    })),
+  ];
+  const request = {
+    model,
+    messages,
+    temperature: config.temperature,
+    max_completion_tokens: config.maxOutputTokens,
+    reasoning_effort: config.reasoningEffort ?? 'low',
+  };
+  if (config.responseSchema) {
+    request.response_format = {
+      type: 'json_schema',
+      json_schema: { name: 'kohra_plan', strict: true, schema: GROQ_PLAN_SCHEMA },
+    };
+  } else if (config.responseMimeType === 'application/json') {
+    request.response_format = { type: 'json_object' };
+  }
+  return request;
+}
+
+/** Groq's strict json_schema mode occasionally rejects its own output with a 400. */
+const groqSchemaRejected = (status, request, errorJson, apiMsg) => status === 400
+  && request.response_format?.type === 'json_schema'
+  && (errorJson?.error?.code === 'json_validate_failed' || /failed to validate json|generated json does not match/i.test(apiMsg));
 
 export function createGemini(options = {}) {
   return createAI({ ...options, provider: 'gemini' });
@@ -95,10 +129,13 @@ export function createGemini(options = {}) {
 
 /**
  * Creates one provider's text-generation client.
- * @param {{ provider?: 'gemini'|'groq', apiKey?: string, model?: string, backend?: string, fetchImpl?: typeof fetch }} [options]
+ * `sdkClient` lets tests stand in for the @google/genai client; production builds the real one when
+ * no `fetchImpl` stub is injected.
+ * @param {{ provider?: 'gemini'|'groq', apiKey?: string, model?: string, backend?: string, fetchImpl?: typeof fetch,
+ *   sdkClient?: { models: { generateContent: (req: object) => Promise<{ text?: string }> } } }} [options]
  * @returns {import('./types.js').AiClient}
  */
-export function createAI({ provider = 'gemini', apiKey, model, backend, fetchImpl = fetch } = {}) {
+export function createAI({ provider = 'gemini', apiKey, model, backend, fetchImpl = fetch, sdkClient } = {}) {
   if (!['gemini', 'groq'].includes(provider)) throw new Error('AI_PROVIDER must be "gemini" or "groq".');
   const enabled = Boolean(apiKey);
   const kind = provider === 'groq' ? 'groq' : backend === 'vertex' ? 'vertex' : 'studio';
@@ -107,8 +144,10 @@ export function createAI({ provider = 'gemini', apiKey, model, backend, fetchImp
   const requiredKey = provider === 'groq' ? 'GROQ_API_KEY' : 'GEMINI_API_KEY';
   const preferredModel = model || (provider === 'groq' ? GROQ_DEFAULT_MODEL : FALLBACK_MODELS[0]);
   const models = provider === 'groq' ? [preferredModel] : [...new Set([preferredModel, ...FALLBACK_MODELS])];
-  const useSdk = provider === 'gemini' && enabled && fetchImpl === fetch;
-  const sdk = useSdk ? new GoogleGenAI({ apiKey, vertexai: kind === 'vertex', httpOptions: { timeout: AI_TIMEOUT_MS } }) : null;
+  const useSdk = provider === 'gemini' && enabled && (Boolean(sdkClient) || fetchImpl === fetch);
+  const sdk = useSdk
+    ? (sdkClient ?? new GoogleGenAI({ apiKey, vertexai: kind === 'vertex', httpOptions: { timeout: AI_TIMEOUT_MS } }))
+    : null;
   let active = 0;
   const last = { status: 'untested', at: null, detail: null };
 
@@ -133,203 +172,156 @@ export function createAI({ provider = 'gemini', apiKey, model, backend, fetchImp
     return null;
   }
 
-  async function callSdk(body) {
-    let lastErr;
-    let lastCode = 404;
-    for (; active < models.length; active++) {
-      for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-          const req = {
-            model: models[active],
-            contents: body.contents,
-            config: { systemInstruction: SYSTEM, ...(body.generationConfig ?? {}) },
-          };
-          const res = await sdk.models.generateContent(req);
-          const text = res.text ?? '';
-          if (!text) {
-            Object.assign(last, { status: 'error empty answer', at: new Date().toISOString(), detail: 'Gemini returned an empty answer.' });
-            throw new ProviderError('Gemini returned an empty answer', { kind: 'empty', provider });
-          }
-          Object.assign(last, { status: 'ok', at: new Date().toISOString(), detail: null });
-          return text;
-        } catch (err) {
-          if (err instanceof ProviderError) throw err;
-          const code = Number(err?.status ?? err?.statusCode ?? 0);
-          if (MODEL_FALLBACK_STATUS.has(code) && active + 1 < models.length) {
-            lastErr = err;
-            lastCode = code;
-            break;
-          }
-          if (!code && attempt === 0 && isRetryableTransportError(err)) {
-            await retryPause();
-            continue;
-          }
-          if (RETRYABLE_STATUS.has(code) && code !== 429 && attempt === 0) {
-            await retryPause();
-            continue;
-          }
-          if (code > 0) {
-            const detail = describeRejection(code, endpointLabel, String(err?.message ?? ''));
-            Object.assign(last, { status: `error ${code}`, at: new Date().toISOString(), detail });
-            throw new ProviderError(`${providerLabel} returned ${code}${detail ? ` (${detail})` : ''}`, { kind: kindForStatus(code, String(err?.message ?? '')), statusCode: code, provider });
-          }
-          Object.assign(last, { status: 'error unreachable', at: new Date().toISOString(), detail: `Could not reach the ${providerLabel} provider over the network.` });
-          throw new ProviderError(`${providerLabel} could not be reached over the network.`, { kind: kindForTransport(err), provider });
+  // ── Outcome recording: every exit updates `last` (shown by /api/health) exactly once. ──
+  const mark = (status, detail = null) => Object.assign(last, { status, at: new Date().toISOString(), detail });
+  const succeeded = (text) => {
+    mark('ok');
+    return text;
+  };
+  const failure = (status, detail, message, info) => {
+    mark(status, detail);
+    return new ProviderError(message, { ...info, provider });
+  };
+  const rejected = (code, apiMsg, kindMsg = apiMsg) => {
+    const detail = describeRejection(code, endpointLabel, apiMsg);
+    return failure(`error ${code}`, detail, `${providerLabel} returned ${code}${detail ? ` (${detail})` : ''}`, {
+      kind: kindForStatus(code, kindMsg),
+      statusCode: code,
+    });
+  };
+  const unreachable = (err) => failure(
+    'error unreachable',
+    provider === 'groq' ? 'Could not reach the Groq API over the network.' : 'Could not reach the Gemini provider over the network.',
+    `${providerLabel} could not be reached over the network.`,
+    { kind: kindForTransport(err) },
+  );
+  const readJson = async (res) => {
+    try {
+      return await res.json();
+    } catch {
+      const msg = `${providerLabel} returned an unreadable response.`;
+      throw failure('error invalid response', msg, msg, { kind: 'invalid_response' });
+    }
+  };
+
+  /**
+   * Sends once and retries a single time after a network blip or a transient 408/5xx (never a 429:
+   * retrying a quota error only burns more quota). `settle(res)` short-circuits the retry, e.g. when a
+   * model fallback will handle the status instead.
+   */
+  async function sendWithRetry(send, settle = () => false) {
+    for (let attempt = 0; ; attempt++) {
+      let res;
+      try {
+        res = await send();
+      } catch (err) {
+        if (attempt === 0 && isRetryableTransportError(err)) {
+          await retryPause();
+          continue;
         }
+        throw unreachable(err);
+      }
+      if (attempt === 0 && !settle(res) && RETRYABLE_STATUS.has(res.status) && res.status !== 429) {
+        await retryPause();
+        continue;
+      }
+      return res;
+    }
+  }
+
+  /** One Gemini request via the SDK or REST, normalised to { ok, status, text(), error() }. */
+  async function sendGemini(modelId, body) {
+    if (sdk) {
+      try {
+        const res = await sdk.models.generateContent({
+          model: modelId,
+          contents: body.contents,
+          config: { systemInstruction: SYSTEM, ...(body.generationConfig ?? {}) },
+        });
+        return { ok: true, status: 200, text: async () => res.text ?? '' };
+      } catch (err) {
+        const code = Number(err?.status ?? err?.statusCode ?? 0);
+        if (!code) throw err; // transport failure: sendWithRetry decides
+        const apiMsg = String(err?.message ?? '');
+        return { ok: false, status: code, error: async () => ({ apiMsg, kindMsg: apiMsg }) };
       }
     }
-    active = 0;
-    const detail = describeRejection(lastCode, endpointLabel, String(lastErr?.message ?? ''));
-    Object.assign(last, { status: `error ${lastCode}`, at: new Date().toISOString(), detail });
-    throw new ProviderError(`${providerLabel} returned ${lastCode}${detail ? ` (${detail})` : ` (${lastErr?.message ?? 'model not found'})`}`, { kind: kindForStatus(lastCode, String(lastErr?.message ?? '')), statusCode: lastCode, provider });
+    const res = await fetchImpl(`${ENDPOINTS[kind]}/${encodeURIComponent(modelId)}:generateContent`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: SYSTEM }] }, ...body }),
+      signal: AbortSignal.timeout(AI_TIMEOUT_MS),
+    });
+    return {
+      ok: res.ok,
+      status: res.status,
+      text: async () => (await readJson(res))?.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '',
+      error: async () => {
+        const errJson = await res.json().catch(() => null);
+        return {
+          apiMsg: typeof errJson?.error?.message === 'string' ? errJson.error.message : '',
+          kindMsg: errJson ? JSON.stringify(errJson) : '',
+        };
+      },
+    };
+  }
+
+  /** Gemini: on 404/429/503 move to the next model in FALLBACK_MODELS; the choice sticks for later calls. */
+  async function callGemini(body) {
+    const canFallBack = (status) => MODEL_FALLBACK_STATUS.has(status) && active + 1 < models.length;
+    for (;;) {
+      const modelId = models[active];
+      const res = await sendWithRetry(() => sendGemini(modelId, body), (r) => canFallBack(r.status));
+      if (canFallBack(res.status)) {
+        active++;
+        continue;
+      }
+      if (!res.ok) {
+        const { apiMsg, kindMsg } = await res.error();
+        throw rejected(res.status, apiMsg, kindMsg);
+      }
+      const text = await res.text();
+      if (!text) throw failure('error empty answer', 'Gemini returned an empty answer.', 'Gemini returned an empty answer', { kind: 'empty' });
+      return succeeded(text);
+    }
   }
 
   async function callGroq(body) {
-    const config = body.generationConfig ?? {};
-    const messages = [
-      { role: 'system', content: SYSTEM },
-      ...(body.contents ?? []).map(({ role, parts }) => ({
-        role: role === 'model' ? 'assistant' : role,
-        content: (parts ?? []).map((part) => part.text ?? '').join('\n'),
-      })),
-    ];
-    const requestBody = {
-      model: models[active],
-      messages,
-      temperature: config.temperature,
-      max_completion_tokens: config.maxOutputTokens,
-      reasoning_effort: config.reasoningEffort ?? 'low',
+    const requestBody = groqRequest(body, models[active]);
+
+    const send = async () => {
+      const response = await sendWithRetry(() => fetchImpl(GROQ_ENDPOINT, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify(requestBody),
+        signal: AbortSignal.timeout(AI_TIMEOUT_MS),
+      }));
+      const errorJson = response.ok ? null : await response.json().catch(() => null);
+      const apiMsg = typeof errorJson?.error?.message === 'string' ? errorJson.error.message : '';
+      return { response, errorJson, apiMsg };
     };
-    if (config.responseSchema) {
-      requestBody.response_format = {
-        type: 'json_schema',
-        json_schema: { name: 'kohra_plan', strict: true, schema: GROQ_PLAN_SCHEMA },
-      };
-    } else if (config.responseMimeType === 'application/json') {
+
+    const first = await send();
+    const { errorJson } = first;
+    let { response, apiMsg } = first;
+    // When strict schema mode rejects its own output, plain JSON mode plus an explicit shape note recovers.
+    if (groqSchemaRejected(response.status, requestBody, errorJson, apiMsg)) {
       requestBody.response_format = { type: 'json_object' };
+      requestBody.messages.splice(1, 0, { role: 'system', content: GROQ_JSON_SHAPE_NOTE });
+      ({ response, apiMsg } = await send());
     }
+    if (!response.ok) throw rejected(response.status, apiMsg);
 
-    async function sendRequest() {
-      let response;
-      for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-          response = await fetchImpl(GROQ_ENDPOINT, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-            body: JSON.stringify(requestBody),
-            signal: AbortSignal.timeout(AI_TIMEOUT_MS),
-          });
-        } catch (err) {
-          if (attempt === 0 && isRetryableTransportError(err)) {
-            await retryPause();
-            continue;
-          }
-          Object.assign(last, { status: 'error unreachable', at: new Date().toISOString(), detail: 'Could not reach the Groq API over the network.' });
-          throw new ProviderError('Groq could not be reached over the network.', { kind: kindForTransport(err), provider });
-        }
-        if (RETRYABLE_STATUS.has(response.status) && response.status !== 429 && attempt === 0) {
-          await retryPause();
-          continue;
-        }
-        break;
-      }
-      return response;
-    }
-
-    let response = await sendRequest();
-    let errorJson = response.ok ? null : await response.json().catch(() => null);
-    let apiMsg = typeof errorJson?.error?.message === 'string' ? errorJson.error.message : '';
-    const schemaGenerationFailed = response.status === 400
-      && requestBody.response_format?.type === 'json_schema'
-      && (errorJson?.error?.code === 'json_validate_failed' || /failed to validate json|generated json does not match/i.test(apiMsg));
-    if (schemaGenerationFailed) {
-      requestBody.response_format = { type: 'json_object' };
-      messages.splice(1, 0, {
-        role: 'system',
-        content: 'Return only valid JSON with summary (string) and steps (array of {factId, when, category, action, impact}). category must be outdoor, indoor, travel, home, or community.',
-      });
-      response = await sendRequest();
-      errorJson = response.ok ? null : await response.json().catch(() => null);
-      apiMsg = typeof errorJson?.error?.message === 'string' ? errorJson.error.message : '';
-    }
-
-    if (!response.ok) {
-      const detail = describeRejection(response.status, providerLabel, apiMsg);
-      Object.assign(last, { status: `error ${response.status}`, at: new Date().toISOString(), detail });
-      throw new ProviderError(`Groq returned ${response.status}${detail ? ` (${detail})` : ''}`, { kind: kindForStatus(response.status), statusCode: response.status, provider });
-    }
-
-    let json;
-    try {
-      json = await response.json();
-    } catch {
-      Object.assign(last, { status: 'error invalid response', at: new Date().toISOString(), detail: 'Groq returned an unreadable response.' });
-      throw new ProviderError('Groq returned an unreadable response.', { kind: 'invalid_response', provider });
-    }
-    const message = json.choices?.[0]?.message;
+    const message = (await readJson(response)).choices?.[0]?.message;
     const text = message?.content ?? '';
     if (!text) {
       const detail = message?.refusal ? 'Groq declined the request.' : 'Groq returned an empty answer.';
-      Object.assign(last, { status: 'error empty answer', at: new Date().toISOString(), detail });
-      throw new ProviderError(detail, { kind: message?.refusal ? 'refused' : 'empty', provider });
+      throw failure('error empty answer', detail, detail, { kind: message?.refusal ? 'refused' : 'empty' });
     }
-    Object.assign(last, { status: 'ok', at: new Date().toISOString(), detail: null });
-    return text;
+    return succeeded(text);
   }
 
-  async function call(body) {
-    if (provider === 'groq') return callGroq(body);
-    if (useSdk) return callSdk(body);
-    let res;
-    for (; active < models.length; active++) {
-      for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-          res = await fetchImpl(`${ENDPOINTS[kind]}/${encodeURIComponent(models[active])}:generateContent`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
-            body: JSON.stringify({ systemInstruction: { parts: [{ text: SYSTEM }] }, ...body }),
-            signal: AbortSignal.timeout(AI_TIMEOUT_MS),
-          });
-        } catch (err) {
-          if (attempt === 0 && isRetryableTransportError(err)) {
-            await retryPause();
-            continue;
-          }
-          Object.assign(last, { status: 'error unreachable', at: new Date().toISOString(), detail: 'Could not reach the Gemini provider over the network.' });
-          throw new ProviderError('Gemini could not be reached over the network.', { kind: kindForTransport(err), provider });
-        }
-        if (MODEL_FALLBACK_STATUS.has(res.status) && active + 1 < models.length) break;
-        if (RETRYABLE_STATUS.has(res.status) && res.status !== 429 && attempt === 0) {
-          await retryPause();
-          continue;
-        }
-        break;
-      }
-      if (!MODEL_FALLBACK_STATUS.has(res.status) || active + 1 >= models.length) break;
-    }
-    if (active >= models.length) active = 0;
-    if (!res.ok) {
-      const errJson = await res.json().catch(() => null);
-      const apiMsg = typeof errJson?.error?.message === 'string' ? errJson.error.message : '';
-      const detail = describeRejection(res.status, endpointLabel, apiMsg);
-      Object.assign(last, { status: `error ${res.status}`, at: new Date().toISOString(), detail });
-      throw new ProviderError(`Gemini returned ${res.status}${detail ? ` (${detail})` : ''}`, { kind: kindForStatus(res.status, errJson ? JSON.stringify(errJson) : ''), statusCode: res.status, provider });
-    }
-    let json;
-    try {
-      json = await res.json();
-    } catch {
-      Object.assign(last, { status: 'error invalid response', at: new Date().toISOString(), detail: 'Gemini returned an unreadable response.' });
-      throw new ProviderError('Gemini returned an unreadable response.', { kind: 'invalid_response', provider });
-    }
-    const text = json?.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
-    if (!text) {
-      Object.assign(last, { status: 'error empty answer', at: new Date().toISOString(), detail: 'Gemini returned an empty answer.' });
-      throw new ProviderError('Gemini returned an empty answer', { kind: 'empty', provider });
-    }
-    Object.assign(last, { status: 'ok', at: new Date().toISOString(), detail: null });
-    return text;
-  }
+  const call = (body) => (provider === 'groq' ? callGroq(body) : callGemini(body));
 
   /** Calls the model, rejects answers with numbers not in FACTS or mismatched claim/metric bindings, retries once stricter. */
   async function grounded(prompt, config, facts, profile, toCheck, onProgress) {

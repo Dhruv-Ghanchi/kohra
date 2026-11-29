@@ -1,21 +1,6 @@
 // Share cards, server OG PNG download, and .ics calendar reminder export.
+import { fmt, h, hhmm, WHO_24H } from './core.js';
 import { formatPm, formatWhoMultiple, outdoorShareText, when } from './engine.js';
-
-const WHO_24H = 15;
-const hhmm = (t) => t.slice(11, 16);
-const fmt = (n, d = 0) => (n == null ? '–' : Number(n).toFixed(d));
-
-function h(tag, attrs = {}, ...kids) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (v == null) continue;
-    if (k === 'class') el.className = v;
-    else if (k === 'style') el.style.cssText = v;
-    else el.setAttribute(k, v);
-  }
-  for (const kid of kids.flat()) if (kid != null) el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
-  return el;
-}
 
 export function formatStationTime(value) {
   const timestamp = Date.parse(value);

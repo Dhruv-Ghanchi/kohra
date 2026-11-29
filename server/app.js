@@ -35,7 +35,7 @@ export function createApp({ env = process.env, fetchImpl = fetch, stationTimeout
       return async (key) => local(key);
     }
     const degraded = createLimiter({ ...opts, limit: Math.max(1, Math.floor(opts.limit / DEGRADED_DIVISOR)), now });
-    return createRedisLimiter(redis, { name, ...opts, fallback: degraded });
+    return createRedisLimiter(redis, { name, ...opts, fallback: degraded, ...(now ? { now } : {}) });
   };
 
   const dataLimit = createLimiter({ limit: 60, windowMs: 60_000, now });
