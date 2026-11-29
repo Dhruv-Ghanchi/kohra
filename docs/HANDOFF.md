@@ -14,4 +14,4 @@
 - After 2 weeks: summarize validation.jsonl into COMMUNITY_PILOT.md.
 
 ## Watch out
-- Never commit .env. Feed is in-memory: --max-instances=1. TRUST_PROXY=2 behind the ALB.
+- Never commit .env. Feed + AI/check-in limits use Upstash Redis when KV_REST_API_* is set (Vercel); else in-memory, --max-instances=1. TRUST_PROXY=2 behind the ALB.

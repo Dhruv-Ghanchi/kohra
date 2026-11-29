@@ -28,8 +28,9 @@ here reports pilot results: those are added only after the pilot actually happen
   * The API marks every response with `kind: "resident-reported"` and `verified: false`.
 * **No seeded content:** a new deployment starts with an empty feed and shows the empty state.
 * **Off switch:** `COMMUNITY_FEED=off` returns 404 and hides the UI.
-* **Storage:** in memory, per instance. Run with `--max-instances=1` during the pilot, or implement
-  the same store interface on Firestore/Redis first.
+* **Storage:** Upstash Redis when `KV_REST_API_URL`/`KV_REST_API_TOKEN` (or `UPSTASH_REDIS_REST_*`) are set,
+  as on getkohra.vercel.app: feed, reports and AI/check-in rate limits are shared across instances, and
+  items expire in Redis after 24 h. Without those variables it falls back to in-memory, per instance.
 
 ## Pilot design
 

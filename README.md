@@ -65,7 +65,7 @@ chat + voice mic ───────────────────► /a
    - Rate limits: 3 posts per 10 minutes and 10 reports per hour per client.
    - Items are labelled "resident-reported · not verified" and are never mixed into sensor values, plans or AI facts.
    - A new deployment starts empty; there are no seeded reports.
-   - The feed is held in memory per instance. Set `COMMUNITY_FEED=off` to disable it. Pilot plan: [docs/COMMUNITY_PILOT.md](docs/COMMUNITY_PILOT.md).
+   - The feed and AI/check-in rate limits use Upstash Redis when `KV_REST_API_URL`/`KV_REST_API_TOKEN` are set (shared across serverless instances); otherwise they are held in memory per instance. Set `COMMUNITY_FEED=off` to disable it. Pilot plan: [docs/COMMUNITY_PILOT.md](docs/COMMUNITY_PILOT.md).
 
 ## Tech stack
 
@@ -167,7 +167,7 @@ server/errors.js       typed ProviderError (transient / auth / config / safety /
 server/gemini.js       Gemini & Groq clients, model variants
 server/grounding.js    claim-bound grounding and output checks
 server/types.js        JSDoc typedefs + zod runtime schemas for AI output
-server/community.js    in-memory opt-in city feed: 24 h expiry, reports, consent
+server/community.js    opt-in city feed (server/redis.js: shared Upstash store): 24 h expiry, reports, consent
 server/data.js         validated Open-Meteo + OpenAQ v3 client, bounded optional lookup, coalesced cache
 server/safety.js       rules-only routing and deterministic outdoor-safety responses
 server/og.js           Satori + lazy @resvg/resvg-js Open Graph PNG card renderer

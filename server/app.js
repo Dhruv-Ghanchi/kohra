@@ -8,6 +8,7 @@ import { clientIp, openSse, readJson, send, serveStatic, serveVendor, VENDOR, he
 import { OgUnavailableError, renderOgPng } from './og.js';
 import { createProviderPool } from './providers.js';
 import { createLimiter } from './ratelimit.js';
+import { createRedis, createRedisCommunityFeed, createRedisLimiter, redisConfig } from './redis.js';
 import { ruleBasedOutdoorAnswer, shouldUseRuleBasedPlan } from './safety.js';
 import * as v from './validate.js';
 
@@ -21,12 +22,19 @@ export function createApp({ env = process.env, fetchImpl = fetch, stationTimeout
   const data = createDataSource(fetchImpl, { openaqKey: env.OPENAQ_API_KEY || '', stationTimeoutMs });
   const pool = createProviderPool({ env, fetchImpl, now, breaker });
   const communityEnabled = String(env.COMMUNITY_FEED ?? 'on').toLowerCase() !== 'off';
-  const community = communityEnabled ? createCommunityFeed({ now }) : null;
+  // Shared Redis state when configured (multi-instance hosting); in-memory otherwise.
+  const redisCfg = redisConfig(env);
+  const redis = redisCfg ? createRedis(redisCfg, fetchImpl) : null;
+  const community = !communityEnabled ? null : redis ? createRedisCommunityFeed(redis, { now }) : createCommunityFeed({ now });
+  const limiter = (name, opts) => {
+    const local = createLimiter({ ...opts, now });
+    return redis ? createRedisLimiter(redis, { name, ...opts, fallback: local }) : async (key) => local(key);
+  };
 
   const dataLimit = createLimiter({ limit: 60, windowMs: 60_000, now });
-  const aiLimit = createLimiter({ limit: Number(env.AI_RATE_PER_MIN) || 8, windowMs: 60_000, now });
-  const checkinLimit = createLimiter({ limit: Number(env.CHECKIN_RATE_PER_10MIN) || 3, windowMs: 10 * 60_000, now });
-  const reportLimit = createLimiter({ limit: 10, windowMs: 60 * 60_000, now });
+  const aiLimit = limiter('ai', { limit: Number(env.AI_RATE_PER_MIN) || 8, windowMs: 60_000 });
+  const checkinLimit = limiter('checkin', { limit: Number(env.CHECKIN_RATE_PER_10MIN) || 3, windowMs: 10 * 60_000 });
+  const reportLimit = limiter('report', { limit: 10, windowMs: 60 * 60_000 });
 
   async function load(lat, lon, place, countryCode) {
     const cond = await data.conditions(lat, lon, v.cleanText(place, 80));
@@ -54,7 +62,7 @@ export function createApp({ env = process.env, fetchImpl = fetch, stationTimeout
     const ruleAnswer = ruleBasedOutdoorAnswer(question, analysis, lang);
     if (ruleAnswer) return { rules: { answer: ruleAnswer, provider: 'rules' } };
     if (!pool.configured.length) throw new v.HttpError(503, NO_PROVIDER);
-    if (!aiLimit(ip)) throw new v.HttpError(429, AI_BUSY);
+    if (!(await aiLimit(ip))) throw new v.HttpError(429, AI_BUSY);
     return {
       run: (onProgress) => pool.run((client) => client.ask(factsFor(analysis, profile), profile, question, onProgress, { lang })),
     };
@@ -73,7 +81,7 @@ export function createApp({ env = process.env, fetchImpl = fetch, stationTimeout
       const base = { ok: true, sensors, community: communityEnabled };
       if (!pool.configured.length) return { ...base, ai: false, aiProvider: pool.preferred, aiStatus: null };
       if (query.get('probe') === '1') {
-        if (!aiLimit(ip)) throw new v.HttpError(429, AI_BUSY);
+        if (!(await aiLimit(ip))) throw new v.HttpError(429, AI_BUSY);
         const aiStatus = await pool.probe();
         return { ...base, ai: true, aiProvider: pool.active.provider, aiStatus };
       }
@@ -103,7 +111,7 @@ export function createApp({ env = process.env, fetchImpl = fetch, stationTimeout
         return { ai: false, analysis, aiError };
       }
       if (!pool.configured.length) return { ai: false, analysis };
-      if (!aiLimit(ip)) throw new v.HttpError(429, AI_BUSY);
+      if (!(await aiLimit(ip))) throw new v.HttpError(429, AI_BUSY);
       try {
         const out = await pool.run((client) => client.plan(factsFor(analysis, profile), profile, { lang }));
         return { ai: true, provider: out.provider, analysis, plan: out.result };
@@ -132,19 +140,19 @@ export function createApp({ env = process.env, fetchImpl = fetch, stationTimeout
 
     'GET /api/community/checkins': async ({ query }) => {
       if (!community) throw new v.HttpError(404, 'The community feed is turned off on this server.');
-      return community.list(query.get('city'));
+      return await community.list(query.get('city'));
     },
 
     'POST /api/community/checkins': async ({ body }, ip) => {
       if (!community) throw new v.HttpError(404, 'The community feed is turned off on this server.');
-      if (!checkinLimit(ip)) throw new v.HttpError(429, 'You have shared several check-ins recently. Try again in a few minutes.');
-      return { checkin: community.add(body) };
+      if (!(await checkinLimit(ip))) throw new v.HttpError(429, 'You have shared several check-ins recently. Try again in a few minutes.');
+      return { checkin: await community.add(body) };
     },
 
     'POST /api/community/report': async ({ body }, ip) => {
       if (!community) throw new v.HttpError(404, 'The community feed is turned off on this server.');
-      if (!reportLimit(ip)) throw new v.HttpError(429, 'Too many reports. Try again later.');
-      return community.report(body.id, ip);
+      if (!(await reportLimit(ip))) throw new v.HttpError(429, 'Too many reports. Try again later.');
+      return await community.report(body.id, ip);
     },
   };
 

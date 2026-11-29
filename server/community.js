@@ -13,9 +13,9 @@ import { z } from 'zod';
 import { HttpError } from './validate.js';
 
 export const CONDITIONS = /** @type {const} */ (['clear', 'haze', 'smoke', 'dust']);
-const TTL_MS = 24 * 3600_000;
+export const TTL_MS = 24 * 3600_000;
 
-const CityName = z.string()
+export const CityName = z.string()
   .transform((s) => s.normalize('NFC').replace(/\s+/g, ' ').trim())
   .pipe(z.string().min(2).max(60).regex(/^[\p{L}\p{M}][\p{L}\p{M} .,'’()-]*$/u, 'City names may contain letters, spaces and basic punctuation only.'));
 
@@ -25,7 +25,7 @@ export const CheckinInput = z.object({
   consent: z.literal(true, { error: 'Confirm that you agree to share this observation publicly.' }),
 }).strict();
 
-const cityKey = (city) => city.toLocaleLowerCase('en').replace(/[^\p{L}\p{M}]+/gu, ' ').trim();
+export const cityKey = (city) => city.toLocaleLowerCase('en').replace(/[^\p{L}\p{M}]+/gu, ' ').trim();
 
 /** Bounded in-memory store; oldest entries are evicted first. */
 export function createMemoryStore({ maxEntries = 2000 } = {}) {
