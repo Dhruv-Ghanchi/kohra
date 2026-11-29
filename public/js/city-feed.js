@@ -92,6 +92,9 @@ export function createCityFeedUi({ state, h, t }) {
       try {
         const out = await api('/api/community/report', { id: button.dataset.id });
         say(t(state.lang, out.hidden ? 'cityFeedHidden' : 'cityFeedReported'));
+        // Move focus as soon as the result is announced: the disabled button has already lost it, and
+        // waiting for the list to re-render would leave keyboard and screen-reader users on <body>.
+        $('#cityfeed-status').focus();
         await refresh({ force: true });
       } catch (err) {
         say(err.message);
