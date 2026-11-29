@@ -1,70 +1,27 @@
 import { renderDayChart } from './chart.js';
 import {
-  analyze, communityAdvisory, compassLabel, commuteSwap, factorsCover, formatPm,
-  formatWhoMultiple, indoorScenarios, MODES, SOURCES, when,
+  analyze, communityAdvisory, compassLabel, factorsCover, formatPm,
+  formatWhoMultiple, MODES, SOURCES, when,
 } from './engine.js';
 import { createHaze } from './haze.js';
 import { t } from './i18n.js';
 import { createCommunityCheckinUi } from './community-ui.js';
+import { createCityFeedUi } from './city-feed.js';
 import {
   buildShareSummary, downloadCalendarIcs, downloadOgPng, formatStationTime,
   liveShareUrl, renderShareCard,
 } from './share.js';
+import { $, api, fmt, h, hhmm, readProfile, state, status, store, WHO_24H } from './core.js';
+import { ask, checkAiHealth, initVoice, renderAskChips, syncAiUi } from './assistant.js';
+import { renderIndoor, renderRulePlan, renderTravel, writePlan } from './plans.js';
 
-const $ = (s) => document.querySelector(s);
-const WHO_24H = 15;
-const STORE = 'kohra:v1';
-const state = {
-  loc: null,
-  cond: null,
-  analysis: null,
-  chartHours: 24,
-  chartMetric: 'pm25',
-  selectedIdx: 0,
-  commKind: 'rwa',
-  lang: 'en',
-  aiAvailable: null,
-  aiProvider: 'gemini',
-  aiMessage: '',
-};
 const haze = createHaze($('#haze'));
 let cityMap = null;
 let mapObserver = null;
 let mapLoadPromise = null;
 let pendingMapArgs = null;
-
-const aiLabel = (provider = state.aiProvider) => (provider === 'groq' ? 'Groq' : 'Gemini');
-const hhmm = (ts) => ts.slice(11, 16);
-const fmt = (n, d = 0) => (n == null ? '–' : Number(n).toFixed(d));
-const status = (msg) => { $('#status').textContent = msg; };
-const pmBand = (pm) => (pm <= 9 ? 'good' : pm <= 35.4 ? 'moderate' : pm <= 55.4 ? 'usg' : pm <= 125.4 ? 'unhealthy' : pm <= 225.4 ? 'very' : 'hazardous');
-
-/** Safe element builder: text only ever goes through textContent. */
-function h(tag, attrs = {}, ...kids) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (v == null) continue;
-    if (k === 'class') el.className = v;
-    else if (k === 'style') el.style.cssText = v;
-    else el.setAttribute(k, v);
-  }
-  for (const kid of kids.flat()) if (kid != null) el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
-  return el;
-}
-
 const communityCheckinUi = createCommunityCheckinUi({ state, h, t });
-
-async function api(path, body, signal) {
-  const res = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal } : { signal });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(json.error || `Request failed (${res.status})`);
-  return json;
-}
-
-const store = {
-  get() { try { return JSON.parse(localStorage.getItem(STORE)) ?? {}; } catch { return {}; } },
-  set(v) { try { localStorage.setItem(STORE, JSON.stringify({ ...store.get(), ...v })); } catch { /* storage off */ } },
-};
+const cityFeedUi = createCityFeedUi({ state, h, t });
 
 /* ---------- language toggle ---------- */
 
@@ -123,6 +80,18 @@ function applyLanguage() {
   $('#ask-btn').textContent = t(l, 'askBtn');
   $('#ask-mic').textContent = t(l, 'askMic');
   communityCheckinUi.render();
+  $('#cityfeed-title').textContent = t(l, 'cityFeedTitle');
+  $('#cityfeed-explainer').textContent = t(l, 'cityFeedExplainer');
+  $('#cityfeed-condition-label').textContent = t(l, 'checkinCondition');
+  for (const [condition, key] of Object.entries({ haze: 'conditionHaze', smoke: 'conditionSmoke', dust: 'conditionDust', clear: 'conditionClear' })) {
+    $('#cityfeed-condition').querySelector(`option[value="${condition}"]`).textContent = t(l, key);
+  }
+  $('#cityfeed-consent-label').textContent = t(l, 'cityFeedConsent');
+  $('#cityfeed-submit').textContent = t(l, 'cityFeedSubmit');
+  $('#cityfeed-list-title').textContent = t(l, 'cityFeedListTitle');
+  $('#cityfeed-empty').textContent = t(l, 'cityFeedEmpty');
+  $('#cityfeed-refresh').textContent = t(l, 'cityFeedRefresh');
+  if (state.cond) cityFeedUi.render();
   if (!state.cond) {
     $('#place').textContent = t(l, 'initialPlace');
     $('#headline').textContent = t(l, 'initialHeadline');
@@ -132,53 +101,6 @@ function applyLanguage() {
 }
 
 /* ---------- AI health status ---------- */
-
-function syncAiUi() {
-  const planBtn = $('#plan-btn');
-  const askStatus = $('#ask-status');
-  const askBtn = $('#ask-btn');
-  const question = $('#question');
-  if (state.aiAvailable === false) {
-    planBtn.hidden = true;
-    askStatus.hidden = false;
-    const ruleOutdoorAvailable = Boolean(state.analysis?.outdoorUnhealthy || state.analysis?.tomorrowOutdoorUnhealthy);
-    askStatus.textContent = ruleOutdoorAvailable
-      ? `${state.aiMessage || 'AI assistant is unavailable.'} Outdoor safety questions can still receive rule-based guidance.`
-      : state.aiMessage || 'AI assistant is currently unavailable. Use the live forecast, rule plan, and room calculator above.';
-    question.disabled = !ruleOutdoorAvailable;
-    askBtn.disabled = !ruleOutdoorAvailable;
-  } else {
-    planBtn.hidden = false;
-    askStatus.hidden = true;
-    question.disabled = false;
-    askBtn.disabled = false;
-  }
-  renderAskChips();
-}
-
-async function checkAiHealth() {
-  try {
-    const res = await api('/api/health');
-    state.aiProvider = res.aiProvider ?? res.aiStatus?.provider ?? 'gemini';
-    const name = aiLabel();
-    if (!res.ai) {
-      state.aiAvailable = false;
-      state.aiMessage = 'No GenAI provider is configured on this server (set GEMINI_API_KEY or GROQ_API_KEY), so Kohra is running in rules-only mode.';
-    } else if (res.aiStatus?.lastCall && res.aiStatus.lastCall !== 'ok' && res.aiStatus.lastCall !== 'untested') {
-      state.aiAvailable = false;
-      state.aiMessage = res.aiStatus.lastDetail
-        ? `${name} is currently unavailable (${res.aiStatus.lastCall}): ${res.aiStatus.lastDetail}`
-        : `${name} is currently unavailable (${res.aiStatus.lastCall}). Rules-based guidance remains active.`;
-    } else {
-      state.aiAvailable = true;
-      state.aiMessage = '';
-    }
-  } catch {
-    state.aiAvailable = null;
-  }
-  syncAiUi();
-  if (state.cond) renderRulePlan();
-}
 
 /* ---------- saved places ---------- */
 
@@ -356,21 +278,6 @@ function initSearch() {
 
 /* ---------- profile ---------- */
 
-function readProfile() {
-  const f = new FormData($('#profile'));
-  const indoor = new FormData($('#indoor'));
-  const hour = f.get('usualHour');
-  return {
-    kids: f.has('kids'), elderly: f.has('elderly'), respiratory: f.has('respiratory'),
-    commute: f.get('commute'), commuteKm: Number(f.get('commuteKm')) || null,
-    usualHour: hour === '' ? null : Number(hour), activityHours: Number(f.get('activityHours')),
-    heating: f.get('heating'),
-    volume: Number(indoor.get('volume')) || 35,
-    cadr: Number(indoor.get('cadr')) || 0,
-    sources: indoor.getAll('src'),
-  };
-}
-
 function initForms() {
   const modeOpts = (sel) => Object.entries(MODES).map(([k, m]) => h('option', { value: k, ...(k === sel ? { selected: '' } : {}) }, m.label));
   $('#commute-select').replaceChildren(...modeOpts('metro'));
@@ -415,6 +322,7 @@ function initForms() {
   $('#comm-copy').addEventListener('click', copyBulletin);
   $('#comm-ics').addEventListener('click', () => downloadCalendarIcs(state.analysis, status));
   communityCheckinUi.init();
+  cityFeedUi.init();
   $('#lang-toggle').addEventListener('click', () => {
     state.lang = state.lang === 'en' ? 'hi' : 'en';
     store.set({ lang: state.lang });
@@ -422,29 +330,6 @@ function initForms() {
   });
 
   initVoice();
-}
-
-function initVoice() {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const micBtn = $('#ask-mic');
-  if (!SR || !micBtn) return;
-  micBtn.hidden = false;
-  micBtn.addEventListener('click', () => {
-    const rec = new SR();
-    rec.lang = state.lang === 'hi' ? 'hi-IN' : 'en-IN';
-    rec.interimResults = false;
-    rec.maxAlternatives = 1;
-    micBtn.disabled = true;
-    status('Listening for your air-quality question…');
-    rec.onresult = (ev) => {
-      const spoken = ev.results?.[0]?.[0]?.transcript;
-      if (spoken) $('#question').value = spoken;
-      status('');
-    };
-    rec.onerror = () => status('Voice capture unavailable; type your question instead.');
-    rec.onend = () => { micBtn.disabled = false; };
-    rec.start();
-  });
 }
 
 function setWindowHours(hours) {
@@ -511,6 +396,7 @@ function renderAll() {
   drawDay();
   renderMap(c, a);
   renderCommunityAdvisory();
+  cityFeedUi.refresh();
   renderRulePlan();
   renderIndoor();
   renderTravel();
@@ -726,216 +612,6 @@ async function copyBulletin() {
     status('Copied neighbourhood/school bulletin.');
   } catch {
     status('Clipboard blocked by browser; select the bulletin text manually.');
-  }
-}
-
-function stepList(steps) {
-  return h('ol', { class: 'steps' }, steps.map((s, i) => h('li', { 'data-cat': s.category, style: `--i:${i}` },
-    h('div', { class: 'step-meta' },
-      s.when ? h('span', { class: 'when' }, s.when) : null,
-      h('span', { class: 'cat' }, s.category)),
-    h('p', { class: 'act' }, s.action),
-    h('p', { class: 'why' }, s.impact))));
-}
-
-function renderRulePlan(bannerMsg = null) {
-  if (!state.cond) return;
-  state.analysis = analyze(state.cond, readProfile());
-  const label = { 1: 'Do first', 2: 'Then', 3: 'This week' };
-  const steps = state.analysis.actions.map((x, i, arr) => ({
-    when: i && arr[i - 1].priority === x.priority ? '' : label[x.priority], category: x.cat, action: x.text, impact: x.why,
-  }));
-  const intro = bannerMsg
-    || (state.aiAvailable === false
-      ? state.aiMessage || 'Built from the live forecast and your answers above using Kohra’s rules engine.'
-      : `Worked out from the live forecast and your answers above. Press "${t(state.lang, 'writePlan')}" for a version explained by ${aiLabel()}.`);
-  $('#plan-out').replaceChildren(h('p', { class: bannerMsg ? 'ai-tag' : null }, intro), stepList(steps));
-}
-
-async function writePlan() {
-  const btn = $('#plan-btn');
-  btn.disabled = true;
-  btn.textContent = t(state.lang, 'writingPlan');
-  try {
-    const r = await api('/api/plan', { ...state.loc, name: state.loc.name, lang: state.lang, profile: readProfile() });
-    if (!r.ai) {
-      // Per-request grounding/rate failures keep Q&A enabled; only show single clean banner on rule plan.
-      renderRulePlan(r.aiError ?? `${aiLabel()} is not set up on this server, so this plan comes from the built-in rules only.`);
-    } else {
-      $('#plan-out').replaceChildren(
-        h('p', {}, r.plan.summary),
-        stepList(r.plan.steps),
-        h('p', { class: 'ai-tag' }, `Written by ${aiLabel(r.provider)} from live numbers & claim-verified facts.`),
-      );
-    }
-  } catch (e) {
-    $('#plan-out').prepend(h('p', { class: 'msg err' }, e.message));
-  } finally {
-    btn.disabled = false;
-    btn.textContent = t(state.lang, 'writePlan');
-  }
-}
-
-function renderIndoor() {
-  if (!state.cond) return;
-  const f = new FormData($('#indoor'));
-  const outdoor = state.analysis.pm25 ?? state.analysis.pm24;
-  const scenarios = indoorScenarios({
-    outdoor, volume: Number(f.get('volume')), cadr: Number(f.get('cadr')) || 0, sources: f.getAll('src'),
-  });
-  const rows = [
-    { label: 'Outside right now (CAMS)', pm: outdoor, fromOutdoor: outdoor, fromIndoor: 0 },
-    ...scenarios,
-  ];
-  const max = Math.max(...rows.map((r) => r.pm), WHO_24H, 1);
-  const whoPct = (WHO_24H / max) * 100;
-
-  $('#indoor-out').replaceChildren(...rows.map((r) => {
-    const outPct = (r.fromOutdoor / max) * 100;
-    const inPct = (r.fromIndoor / max) * 100;
-    return h('li', {},
-      h('span', {}, r.label),
-      h('div', { class: 'track', role: 'img', 'aria-label': `${r.label}: ${formatPm(r.pm)} micrograms per cubic metre` },
-        h('div', { class: 'fill-out', style: `width:${outPct}%;background:var(--b-${pmBand(r.pm)})` }),
-        r.fromIndoor > 0 ? h('div', { class: 'fill-in', style: `width:${inPct}%` }) : null,
-        h('span', { class: 'who-marker', style: `left:${whoPct}%`, title: 'WHO 24h 15 µg/m³ guideline' })),
-      h('span', { class: 'val' }, `${formatPm(r.pm)} µg/m³ · ${formatWhoMultiple(r.pm, WHO_24H)}× WHO 24h${r.fromIndoor > 0 ? ` (${formatPm(r.fromIndoor)} from indoor smoke)` : ''}`));
-  }));
-
-  const open = scenarios.find((s) => s.key === 'open');
-  const shut = scenarios.find((s) => s.key === 'closed');
-  const note = $('#indoor-source-note');
-  if (f.getAll('src').length && shut && open && shut.pm > open.pm) {
-    note.hidden = false;
-    note.textContent = `Because an indoor smoke source is selected, shutting windows traps it indoors (${formatPm(shut.pm)} vs ${formatPm(open.pm)} µg/m³ with windows open). Turn off the source or run a filter.`;
-  } else {
-    note.hidden = true;
-  }
-  store.set({ profile: readProfile() });
-}
-
-function renderTravel() {
-  if (!state.cond) return;
-  const form = $('#travel');
-  const controls = form.querySelectorAll('select, input');
-  const regionNote = $('#travel-region');
-  const emptyNote = $('#travel-empty');
-  const outEl = $('#travel-out');
-  const covered = factorsCover(state.cond.countryCode);
-  for (const el of controls) el.disabled = !covered;
-
-  if (!covered) {
-    regionNote.hidden = false;
-    regionNote.textContent = 'Commute impact is disabled here because Kohra’s transport model uses approximate South Asian (Indian-city) emission factors. Search a supported South Asian city to enable it.';
-    emptyNote.hidden = true;
-    outEl.hidden = true;
-    outEl.replaceChildren();
-    return;
-  }
-  regionNote.hidden = true;
-  const f = new FormData(form);
-  const from = f.get('from');
-  const to = f.get('to');
-  const rawKm = Number(f.get('km'));
-  if (!rawKm || rawKm <= 0) {
-    emptyNote.hidden = false;
-    outEl.hidden = true;
-    outEl.replaceChildren();
-    return;
-  }
-  emptyNote.hidden = true;
-  outEl.hidden = false;
-  const km = Math.min(rawKm, 100);
-  const s = commuteSwap({ km, from, to, ambientPm: state.analysis.pm25 ?? state.analysis.pm24 });
-  const sign = (n) => (n > 0 ? 'good' : n < 0 ? 'bad' : '');
-  const item = (dt, dd, cls) => h('div', {}, h('dt', {}, dt), h('dd', { class: cls }, dd));
-  outEl.replaceChildren(
-    item('CO₂ avoided each month (approx.)', `${fmt(s.co2SavedKg, 1)} kg`, sign(s.co2SavedKg)),
-    item('PM2.5 kept out of local air each month (approx.)', `${fmt(s.pmSavedG, 1)} g`, sign(s.pmSavedG)),
-    item('Smog you breathe per trip (approx.)', `${s.doseChangePct > 0 ? '+' : ''}${fmt(s.doseChangePct)}%`, sign(-s.doseChangePct)),
-    item('Time per trip (approx.)', `${s.minutesChange > 0 ? '+' : ''}${s.minutesChange} min`, ''),
-  );
-}
-
-function renderAskChips() {
-  const wrap = $('#ask-chips');
-  if (!state.analysis) {
-    wrap.replaceChildren();
-    return;
-  }
-  const a = state.analysis;
-  const ruleOutdoorAvailable = Boolean(a.outdoorUnhealthy || a.tomorrowOutdoorUnhealthy);
-  if (state.aiAvailable === false && !ruleOutdoorAvailable) {
-    wrap.replaceChildren();
-    return;
-  }
-  const suggestions = state.aiAvailable === false
-    ? [a.outdoorUnhealthy
-      ? 'Can my children play or walk outside today?'
-      : 'Can my children play or walk outside tomorrow?']
-    : [
-      a.outdoorUnhealthy ? 'Is a 15-minute outdoor errand okay with an N95?' : `What makes ${a.outdoor ? when(a.outdoor.best.t, a.nowT) : 'tomorrow'} better for going out?`,
-      a.lids.length ? `What does the ${when(a.lids[0].from, a.nowT)} smog lid mean for my family?` : 'When should we briefly open windows for fresh air?',
-      'Is a DIY box-fan filter enough for our room right now?',
-    ];
-  wrap.replaceChildren(...suggestions.map((q) => {
-    const b = h('button', { type: 'button', class: 'ask-chip' }, q);
-    b.addEventListener('click', () => { $('#question').value = q; ask(); });
-    return b;
-  }));
-}
-
-async function ask() {
-  const input = $('#question');
-  const q = input.value.trim();
-  if (!q || !state.loc) return;
-  const chat = $('#chat');
-  chat.append(h('p', { class: 'msg me' }, q));
-  input.value = '';
-  const pending = h('p', { class: 'msg bot' }, 'Thinking with today’s numbers…');
-  chat.append(pending);
-  try {
-    const res = await fetch('/api/ask/stream', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ ...state.loc, lang: state.lang, question: q, profile: readProfile() }),
-    });
-    if (!res.ok) {
-      const errJson = await res.json().catch(() => ({}));
-      throw new Error(errJson.error || `Request failed (${res.status})`);
-    }
-    const reader = res.body?.getReader();
-    if (!reader) {
-      const r = await api('/api/ask', { ...state.loc, lang: state.lang, question: q, profile: readProfile() });
-      pending.textContent = r.answer;
-      return;
-    }
-    const dec = new TextDecoder();
-    let buf = '';
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      const frames = buf.split('\n\n');
-      buf = frames.pop() ?? '';
-      for (const frame of frames) {
-        const ev = frame.match(/^event:\s*(\w+)/m)?.[1];
-        const dataLine = frame.match(/^data:\s*(.+)$/m)?.[1];
-        if (!dataLine) continue;
-        const payload = JSON.parse(dataLine);
-        if (ev === 'status') pending.textContent = payload.message;
-        else if (ev === 'done') pending.textContent = payload.answer;
-        else if (ev === 'error') throw new Error(payload.error);
-      }
-    }
-  } catch (e) {
-    pending.className = 'msg err';
-    pending.textContent = e.message;
-    if (/403|503|not configured/i.test(e.message)) {
-      state.aiAvailable = false;
-      state.aiMessage = e.message;
-      syncAiUi();
-    }
   }
 }
 

@@ -195,6 +195,32 @@
           <ul id="checkin-feed" class="checkin-feed"></ul>
           <button type="button" id="checkin-clear" class="ghost dark-ghost" hidden>Clear saved check-ins</button>
         </div>
+        <div id="cityfeed" class="community-checkins cityfeed" role="region" aria-labelledby="cityfeed-title">
+          <h3 id="cityfeed-title">City feed (shared)</h3>
+          <p id="cityfeed-explainer" class="note">Opt-in observations from residents of this city. Unlike check-in links, these are sent to Kohra’s server and shown to anyone viewing this city for 24 hours. Not sensor data, not verified, and never mixed into the readings above. Only the city name and what you see are stored: no name, location or health details.</p>
+          <p class="note">City: <strong id="cityfeed-city">—</strong></p>
+          <form id="cityfeed-form" class="checkin-form">
+            <label class="field" for="cityfeed-condition">
+              <span class="field-label" id="cityfeed-condition-label">What do you see?</span>
+              <select id="cityfeed-condition" name="condition">
+                <option value="haze">Haze / reduced visibility</option>
+                <option value="smoke">Visible smoke</option>
+                <option value="dust">Dust in the air</option>
+                <option value="clear">No visible haze</option>
+              </select>
+            </label>
+            <label class="checkin-consent">
+              <input id="cityfeed-consent" type="checkbox" required>
+              <span id="cityfeed-consent-label">I agree to publish this observation and my city name on Kohra’s public city feed for 24 hours.</span>
+            </label>
+            <button type="submit" id="cityfeed-submit" class="primary" disabled>Post to city feed</button>
+          </form>
+          <p id="cityfeed-status" class="note" role="status" aria-live="polite" tabindex="-1"></p>
+          <h4 id="cityfeed-list-title">Last 24 hours · resident-reported</h4>
+          <p id="cityfeed-empty" class="note">No resident observations for this city in the last 24 hours.</p>
+          <ul id="cityfeed-list" class="checkin-feed cityfeed-list" aria-labelledby="cityfeed-list-title"></ul>
+          <button type="button" id="cityfeed-refresh" class="ghost dark-ghost">Refresh city feed</button>
+        </div>
       </section>
 
       <section aria-labelledby="h-plan">

@@ -11,9 +11,12 @@
     "start": "node --env-file-if-exists=.env server.js",
     "dev": "node --env-file-if-exists=.env --watch server.js",
     "test": "node --test test/*.test.js",
-    "test:e2e": "node test/e2e.playwright.mjs",
+    "test:e2e": "node test/e2e.playwright.mjs && node test/e2e-states.playwright.mjs",
     "test:live-ai": "node --env-file-if-exists=.env test/live-ai.mjs",
-    "check": "node --check server.js && node --test test/*.test.js"
+    "check": "node --check server.js && node --test test/*.test.js",
+    "bench": "node --expose-gc test/bench.mjs",
+    "bench:check": "node --expose-gc test/bench.mjs --check",
+    "validate:estimates": "node --env-file-if-exists=.env test/validate-estimates.mjs"
   },
   "license": "MIT",
   "dependencies": {

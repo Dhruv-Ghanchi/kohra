@@ -1,0 +1,34 @@
+name: validate-estimates
+# Hourly CAMS-vs-OpenAQ comparison. Appends one JSON line per run to docs/validation/validation.jsonl
+# so a multi-week accuracy dataset accumulates. Summarize: node test/validate-estimates.mjs --summarize docs/validation/validation.jsonl
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: validate-estimates
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --omit=dev
+      - name: Run validation
+        env:
+          OPENAQ_API_KEY: ${{ secrets.OPENAQ_API_KEY }}
+        run: node test/validate-estimates.mjs >> docs/validation/validation.jsonl
+      - name: Commit result
+        run: |
+          git config user.name "kohra-validation-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add docs/validation/validation.jsonl
+          git commit -m "data: hourly estimate validation" || exit 0
+          git pull --rebase && git push

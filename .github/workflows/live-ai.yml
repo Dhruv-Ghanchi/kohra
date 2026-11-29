@@ -1,0 +1,47 @@
+# Live smoke test against the real GenAI providers. Not run on every push: it spends quota and
+# depends on third-party availability. Configure GEMINI_API_KEY / GROQ_API_KEY as repository
+# secrets (Settings > Secrets and variables > Actions). A provider without a secret is skipped.
+name: Live AI smoke
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '30 3 * * 1' # Mondays 03:30 UTC (09:00 IST)
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-ai
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    name: live ${{ matrix.provider }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        provider: [gemini, groq]
+    env:
+      AI_PROVIDER: ${{ matrix.provider }}
+      AI_FAILOVER: 'off' # test each provider on its own, never silently fall back
+      GEMINI_API_KEY: ${{ matrix.provider == 'gemini' && secrets.GEMINI_API_KEY || '' }}
+      GROQ_API_KEY: ${{ matrix.provider == 'groq' && secrets.GROQ_API_KEY || '' }}
+    steps:
+      - name: Check secret
+        id: key
+        run: |
+          if [ -n "$GEMINI_API_KEY$GROQ_API_KEY" ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "::notice::No secret for ${{ matrix.provider }}; skipping."; fi
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.present == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.key.outputs.present == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+        if: steps.key.outputs.present == 'true'
+      - run: npm run test:live-ai
+        if: steps.key.outputs.present == 'true'

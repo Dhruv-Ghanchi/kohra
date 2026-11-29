@@ -489,3 +489,9 @@ select, input[type="number"], .ask input {
   .beat { background: #fff; border: 1px solid #000; }
   .sections { padding: 0; }
 }
+
+/* Shared city feed: visually separated from sensor data and from device-only check-ins. */
+.cityfeed { margin-top: 1.4rem; border-top: 2px dashed var(--smog); padding-top: 1.1rem; }
+.cityfeed-list li { grid-template-columns: minmax(9rem, 1fr) auto auto auto; }
+#cityfeed-status:focus { outline: 2px solid var(--lichen); outline-offset: 2px; }
+@media (max-width: 520px) { .cityfeed-list li { grid-template-columns: 1fr auto; } }

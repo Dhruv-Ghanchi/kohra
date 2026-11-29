@@ -9,12 +9,17 @@ permissions:
 
 jobs:
   verify:
+    name: verify (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ${{ matrix.node }}
           cache: npm
       - name: Check repository size (<10 MB)
         run: node -e "import('node:fs').then(async fs => { const p = await import('node:path'); let b=0; const w=(d)=>{ for(const e of fs.readdirSync(d,{withFileTypes:true})){ if(e.name==='node_modules'||e.name==='.git') continue; const f=p.join(d,e.name); if(e.isDirectory()) w(f); else b+=fs.statSync(f).size; } }; w('.'); console.log('Repo bytes:', b); if (b > 10*1024*1024) process.exit(1); })"
@@ -23,3 +28,31 @@ jobs:
       - run: npm run check
       - run: npm run test:e2e
       - run: npm audit
+        if: matrix.node == 22
+
+  bench:
+    name: load benchmark budgets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run bench:check
+
+  image-scan:
+    name: container image scan (Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t kohra:ci .
+      - name: Scan image for fixable HIGH/CRITICAL vulnerabilities
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: kohra:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          format: table

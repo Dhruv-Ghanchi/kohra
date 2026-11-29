@@ -4,7 +4,7 @@
 
 - **When to go out:** the best estimated (or least bad estimated) daylight hours in the next 24–48 h. A timing-based exposure comparison is shown only when Kohra's precaution threshold is not exceeded.
 - **When to stay in:** hours when an inversion "lid" (shallow mixing layer `< 400 m` and calm wind `< 2 m/s`) traps smog at breathing height.
-- **Community Pulse, resident check-ins & advisories:** nearby OpenAQ v3 ground-monitor count, observation timestamps, median & spread (when `>= 2` fresh stations exist), side-by-side comparison with regional CAMS, opt-in city-level resident observations shared by link, and one-click Apartment/RWA and School recess bulletins. Reports are qualitative and unverified; recipients explicitly import them, and imported copies remain in that browser rather than a Kohra-hosted feed.
+- **Community Pulse, resident check-ins & advisories:** nearby OpenAQ v3 ground-monitor count, observation timestamps, median & spread (when `>= 2` fresh stations exist), side-by-side comparison with regional CAMS, opt-in city-level resident observations (shared by link, or posted to an opt-in, moderated 24 h city feed hosted by Kohra), and one-click Apartment/RWA and School recess bulletins. Reports are qualitative, unverified and never used in PM2.5/AQI. When ≥ 2 fresh monitors read above the precaution limit while the regional model reads below it, the outdoor rule uses the higher monitor median (safety floor).
 - **Indoor air fixes:** what closing windows, a DIY box-fan filter, your own purifier, or skipping incense, mosquito coils or a coal heater actually does to the PM2.5 in your room.
 - **Low-emission swaps:** monthly kg CO₂ and g PM2.5 kept out of your city's air by changing how you commute, plus a separate personal inhaled-dose change per trip.
 - **Personal plan and Q&A (English & हिन्दी):** written by Gemini or Groq with claim-bound structured output and numeric grounding against live facts.
@@ -55,9 +55,17 @@ chat + voice mic ───────────────────► /a
    - `/api/plan` enforces Zod schema + **strict claim-level grounding**: `summary` is validated against `FACTS.claims.summary`, every step must reference a valid `factId` in `FACTS.claims`, and its numbers/durations must match that specific claim or `PROFILE`.
    - When the household precaution rule marks today's or tomorrow's outdoor forecast unhealthy, the plan is rules-based and outdoor-safety questions receive fixed rules-based guidance instead of free-form model text. Otherwise Q&A checks numbers, elapsed durations, percentages, cross-metric units, and common contradictory outdoor advice. Failures trigger one retry at temperature `0`; plans fall back to rules and Q&A withholds an answer that still fails validation.
    - **Safety limit:** text-pattern checks cannot prove semantic safety or medical correctness. They are a secondary guard, not a medical review or guarantee; follow official local alerts and clinician advice.
-   - **Provider resilience:** Gemini and Groq are interchangeable. Either key can run the AI features alone; if both are configured, Kohra tries the preferred provider first and switches to the other after a failed request, including network and timeout failures. Health probes also try the alternate provider and report which one answered. Gemini can additionally try configured model variants before provider failover.
-4. **AI privacy notice:** Requesting an AI plan or Q&A answer sends the selected place label, validated household profile, derived air-quality facts, and (for Q&A) your typed or voice-transcribed question to the configured provider. Raw coordinates are used by Kohra's server to fetch local conditions and are not included in the compact AI facts payload. If both keys are configured, a failed request may send the same facts to the other provider. There are no accounts or Kohra cookies. Browser voice input uses your browser's speech recognition service.
-5. **Community check-in privacy:** sharing requires an explicit checkbox. The link includes only the selected city label, qualitative category, and observation time; it contains no account, name, or coordinates. Recipients choose whether to save it locally. Reports are not independently verified, are not a city-wide feed, and expire after 24 hours.
+   - **Provider resilience:** Gemini and Groq are interchangeable. Either key can run the AI features alone. If both are configured, Kohra tries the preferred provider first and switches to the other **only on typed transient or configuration failures**: network, timeout, 429, 5xx, empty or unreadable output, 401/403, or an unknown model. It never switches on a 400, a safety refusal, a grounding failure or malformed plan output. A per-provider circuit breaker skips a provider after 3 consecutive transient failures (30 s) or an auth/config error (5 min). Health probes also try the alternate provider and report which one answered. Gemini can additionally try configured model variants before provider failover. Set `AI_FAILOVER=off` to disable cross-provider fallback. See [docs/DEPLOY_SECURITY.md](docs/DEPLOY_SECURITY.md).
+4. **AI privacy notice:** Requesting an AI plan or Q&A answer sends the selected place label, validated household profile, derived air-quality facts, and (for Q&A) your typed or voice-transcribed question to the configured provider. Raw coordinates are used by Kohra's server to fetch local conditions and are not included in the compact AI facts payload. **If both keys are configured, a request that fails over sends the same question, profile flags and facts to the second provider**, so two third-party processors may see it. Set `AI_FAILOVER=off` (or configure one key) to prevent this. There are no accounts or Kohra cookies. Browser voice input uses your browser's speech recognition service.
+5. **Community check-in privacy:** sharing requires an explicit checkbox. The link includes only the selected city label, qualitative category, and observation time; it contains no account, name, or coordinates. Recipients choose whether to save it locally. Link check-ins are never sent to Kohra's server; only posts to the opt-in city feed (below) are.
+6. **Shared city feed (opt-in):** residents can also post a check-in to a city-level feed that other visitors of that city can see.
+   - Each post needs a fresh consent tick, and the server receives only `{city, condition, consent}`.
+   - Coordinates, free text and health details are not accepted, and city names containing digits are rejected.
+   - Items expire after 24 hours and are hidden after reports from 3 distinct clients.
+   - Rate limits: 3 posts per 10 minutes and 10 reports per hour per client.
+   - Items are labelled "resident-reported · not verified" and are never mixed into sensor values, plans or AI facts.
+   - A new deployment starts empty; there are no seeded reports.
+   - The feed is held in memory per instance. Set `COMMUNITY_FEED=off` to disable it. Pilot plan: [docs/COMMUNITY_PILOT.md](docs/COMMUNITY_PILOT.md).
 
 ## Tech stack
 
@@ -84,7 +92,18 @@ npm test             # offline unit + integration tests (stubbed upstreams)
 npm run check        # syntax check + offline tests
 npm run test:e2e     # responsive browser flow + WCAG 2.0/2.1/2.2 Axe checks
 npm run test:live-ai # live AI + Open-Meteo smoke tests (uses provider quota)
+npm run bench        # load benchmark with stubbed upstreams (cold/warm, coalescing, AI, memory)
+npm run bench:check  # same, exits non-zero if a budget in docs/PERFORMANCE.md is exceeded
+npm run validate:estimates  # compare CAMS PM2.5 with OpenAQ monitors (needs OPENAQ_API_KEY)
 ```
+
+CI (`.github/workflows/ci.yml`) runs on Node 22 and 24: syntax, unit, E2E, the benchmark budgets
+and a Trivy image scan. `live-ai.yml` runs live provider smoke tests weekly or on demand when
+repository secrets are set. More detail:
+
+- [docs/PERFORMANCE.md](docs/PERFORMANCE.md): benchmark results;
+- [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md): automated and manual accessibility checks;
+- [docs/DEPLOY_SECURITY.md](docs/DEPLOY_SECURITY.md): Cloud Armor and image security.
 
 ### Provider rate-limit & model notes
 - **Gemini AI Studio Free Tier:** Flash models typically enforce ~15 RPM / ~1M TPM / ~1,500 RPD per Google Cloud project (`gemini-3-flash-preview`, `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-3.5-flash`). Legacy `gemini-2.5-flash` is unavailable to new projects (`404`). Set `GEMINI_BACKEND=vertex` only for Vertex AI Express Mode keys.
@@ -104,7 +123,10 @@ npm run test:live-ai # live AI + Open-Meteo smoke tests (uses provider quota)
 | `OPENAQ_API_KEY` | no | – | Optional OpenAQ v3 key for Community Pulse ground monitors |
 | `PORT` | no | `8080` | HTTP port |
 | `AI_RATE_PER_MIN` | no | `8` | AI calls allowed per client IP per minute |
-| `TRUST_PROXY` | no | `0` | Trusted reverse proxies in front of app (Cloud Run: `1`) |
+| `TRUST_PROXY` | no | `0` | Trusted reverse proxies in front of the app (Cloud Run direct: `1`; behind the external load balancer / Cloud Armor: `2`) |
+| `AI_FAILOVER` | no | `on` | `off` stops cross-provider fallback, so only the preferred provider receives data |
+| `COMMUNITY_FEED` | no | `on` | `off` disables the shared city feed API (404) and hides its UI |
+| `CHECKIN_RATE_PER_10MIN` | no | `3` | City-feed posts allowed per client IP per 10 minutes |
 
 ### Docker / Google Cloud Run
 
@@ -112,10 +134,14 @@ npm run test:live-ai # live AI + Open-Meteo smoke tests (uses provider quota)
 docker build -t kohra . && docker run --env-file .env -p 8080:8080 kohra
 ```
 
+For deployment-wide abuse limits, put the service behind an external load balancer with Cloud
+Armor: run `deploy/cloud-armor.sh` (it is a dry run unless `APPLY=1`). It also restricts Cloud Run
+ingress and sets `TRUST_PROXY=2`.
+
 ## Demo script (2 minutes, focused flow)
 
 1. **Live reading:** Open the app and press **Use my location** or click **Delhi**. Point out the live haze, cigarette comparison, **US AQI** badge, and Open-Meteo/CAMS resolution & cadence line.
-2. **Timing and community:** Show the estimated daylight window and inversion lid, compare fresh OpenAQ monitors with CAMS, then create a city-level resident check-in. Open its link in a second browser, inspect the unverified label, and explicitly save it locally.
+2. **Timing and community:** Show the estimated daylight window and inversion lid, compare fresh OpenAQ monitors with CAMS, then post a consented check-in to the city feed. Open the same city in a second browser, show the "not verified" label and the Report button, and point out that sensor values are unchanged.
 3. **Household plan and safety:** Set household context and request a plan. If the precaution rule is active, show the rules-based plan; otherwise show claim-linked AI steps. Ask whether a family member should exercise outdoors and point out that this guidance is not medical advice.
 4. **Explain an estimate:** Open the indoor or commute method disclosure and show the assumptions behind the displayed impact. Do not describe model outputs or resident observations as live sensor measurements.
 
@@ -134,16 +160,26 @@ docker build -t kohra . && docker run --env-file .env -p 8080:8080 kohra
 
 ```
 server.js              entry point (HTTP server + graceful shutdown)
-server/app.js          routing, gzip compression, security headers, SSE & OG endpoints
+server/app.js          HTTP routing, SSE & OG endpoints, community routes
+server/http.js         gzip, security headers, JSON body/response helpers
+server/providers.js    AI provider orchestration: typed failover + per-provider circuit breaker
+server/errors.js       typed ProviderError (transient / auth / config / safety / bad-request)
+server/gemini.js       Gemini & Groq clients, model variants
+server/grounding.js    claim-bound grounding and output checks
+server/types.js        JSDoc typedefs + zod runtime schemas for AI output
+server/community.js    in-memory opt-in city feed: 24 h expiry, reports, consent
 server/data.js         validated Open-Meteo + OpenAQ v3 client, bounded optional lookup, coalesced cache
-server/gemini.js       Gemini & Groq client, model/provider failover, claim-bound grounding
 server/safety.js       rules-only routing and deterministic outdoor-safety responses
 server/og.js           Satori + lazy @resvg/resvg-js Open Graph PNG card renderer
 server/validate.js     input validation and cleaning
 server/ratelimit.js    bounded process-local fixed-window IP limiter
 public/index.html      semantic markup (WCAG 2.2 AA)
 public/css/style.css   design tokens, responsive layout, print & reduced-motion styles
-public/js/app.js       app coordinator, state, profile, indoor/travel views, chat & voice
+public/js/app.js       app coordinator: search, rendering, language
+public/js/core.js      shared state, DOM helpers, fetch wrapper, storage
+public/js/assistant.js Q&A (SSE), AI health, voice input
+public/js/plans.js     household plan, rule plan, indoor & travel views
+public/js/city-feed.js shared city feed UI (consent, report, focus handling)
 public/js/engine.js    pure decision engine, Community Pulse & claim builder (browser + server)
 public/js/chart.js     24h/48h SVG chart (roving tabindex) + hourly data table
 public/js/share.js     share card, OG PNG download, .ics calendar export
@@ -152,7 +188,11 @@ public/js/community-ui.js community check-in rendering, sharing and import contr
 public/js/i18n.js      reviewed English & Hindi (हिन्दी) strings
 public/js/map.js       lazy-loaded MapLibre GL + OpenFreeMap + OpenAQ pins
 public/js/haze.js      live PM2.5/wind/BLH hero canvas animation
-test/                  node:test suites, Playwright + Axe e2e, live AI smoke test
+test/                  node:test suites (incl. failover), Playwright + Axe e2e and state suites,
+                       live AI smoke test, bench.mjs, validate-estimates.mjs
+deploy/cloud-armor.sh  external LB + Cloud Armor rate-based rules (dry run by default)
+docs/                  performance, accessibility, deploy security, community pilot
+.github/               CI (Node 22/24, bench, Trivy), live AI workflow, Dependabot
 ```
 
 Data © Open-Meteo (CC BY 4.0), contains modified Copernicus Atmosphere Monitoring Service information; ground stations via OpenAQ v3.

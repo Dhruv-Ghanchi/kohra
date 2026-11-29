@@ -519,7 +519,13 @@ export function analyze(cond, profile = {}) {
 
   // Use 24-hour EPA references only as precautionary comparisons for short forecast windows.
   const limit = sensitive ? MODERATE_UPPER_PM : USG_UPPER_PM;
-  const outdoorUnhealthy = Boolean(outdoor && (outdoor.best.avg > limit || (now.aqi ?? 0) > (sensitive ? 100 : 150)));
+  // Safety floor: when >= 2 fresh ground monitors (median) read above the precaution limit while the
+  // regional model reads below it, trust the higher reading (validation: Bengaluru model 34 vs monitors 93.5).
+  const pulse = communityPulse(cond.stations, now.pm25 ?? pm24);
+  const groundOverride = pulse?.medianPm25 != null && pulse.medianPm25 > limit && (now.pm25 ?? pm24 ?? 0) <= limit
+    ? { medianPm25: pulse.medianPm25, modelPm25: now.pm25 ?? pm24, count: pulse.count, limit }
+    : null;
+  const outdoorUnhealthy = Boolean(outdoor && (outdoor.best.avg > limit || (now.aqi ?? 0) > (sensitive ? 100 : 150) || groundOverride));
   const tomorrowOutdoorUnhealthy = Boolean(tomorrowOutdoor && tomorrowOutdoor.best.avg > limit);
 
   let walkSaving = null;
@@ -545,8 +551,6 @@ export function analyze(cond, profile = {}) {
     sources: Array.isArray(profile.sources) ? profile.sources : [],
   });
 
-  const pulse = communityPulse(cond.stations, now.pm25 ?? pm24);
-
   let commuteSummary = null;
   if (['car', 'bike', 'auto'].includes(profile.commute) && Number(profile.commuteKm) > 0 && factorsCover(cond.countryCode)) {
     const alt = Number(profile.commuteKm) <= 3 ? 'walk' : 'metro';
@@ -568,7 +572,9 @@ export function analyze(cond, profile = {}) {
       : '';
     if (outdoorUnhealthy) {
       add('outdoor', 1, `Avoid outdoor exercise today${sensitive ? ', especially for children, older adults or anyone with a breathing condition' : ''}. If you must go out, ${when(outdoor.best.t, now.t)} is the least bad estimated window (≈${outdoor.best.avg} µg/m³).`,
-        `This ${actLen}h forecast estimate exceeds the EPA 24-hour ${sensitive ? 'Moderate upper bound (35.4' : 'USG upper bound (55.4'} µg/m³), used here as a precautionary reference—keep trips brief.${saving}`);
+        groundOverride
+          ? `Local monitors read higher than the regional model: ${groundOverride.count} nearby OpenAQ monitors have a median of ${formatPm(groundOverride.medianPm25)} µg/m³ versus the model's ${formatPm(groundOverride.modelPm25)} µg/m³. Kohra uses the higher reading, which is above the ${limit} µg/m³ precautionary reference—keep trips brief.`
+          : `This ${actLen}h forecast estimate exceeds the EPA 24-hour ${sensitive ? 'Moderate upper bound (35.4' : 'USG upper bound (55.4'} µg/m³), used here as a precautionary reference—keep trips brief.${saving}`, groundOverride ? { groundOverride } : {});
     } else {
       add('outdoor', 1, `Best estimated daylight window: ${when(outdoor.best.t, now.t)} (≈${outdoor.best.avg} µg/m³).`,
         `Lowest-forecast daylight stretch in the regional CAMS model (below the ${limit} µg/m³ 24h reference level), not a guarantee of street-level air.${saving}`);
@@ -643,6 +649,7 @@ export function analyze(cond, profile = {}) {
     whoMultiple: round(pm24 / 15, 1),
     cigarettes: cigarettes(pm24),
     outdoorUnhealthy,
+    groundOverride,
     outdoorThresholdPm25: limit,
     tomorrowOutdoor,
     tomorrowOutdoorUnhealthy,

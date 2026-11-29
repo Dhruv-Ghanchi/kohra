@@ -202,3 +202,20 @@ test('communityAdvisory builds RWA/School notices and scaled household commute p
   assert.equal(school.pledge.households, 10);
   assert.ok(school.pledge.co2SavedKg > 100);
 });
+
+test('fresh ground monitors above the limit override a low regional model (Bengaluru case)', () => {
+  const { aq, wx } = upstream({ pm: () => 30 });
+  const cond = normalize(aq, wx, 'Bengaluru');
+  cond.nowIdx = 30;
+  const items = [85, 93.5, 102].map((pm25, i) => ({ name: `S${i}`, pm25, distanceKm: 2 + i, updatedAt: '2026-11-29T12:00:00Z' }));
+  cond.stations = { available: true, coverage: 'live', items };
+  const a = e.analyze(cond, {});
+  assert.equal(a.outdoorUnhealthy, true);
+  assert.equal(a.groundOverride.medianPm25, 93.5);
+  assert.match(a.actions[0].why, /Local monitors read higher/);
+
+  cond.stations = { available: true, coverage: 'live', items: items.slice(0, 1) };
+  const single = e.analyze(cond, {});
+  assert.equal(single.groundOverride, null);
+  assert.equal(single.outdoorUnhealthy, false);
+});

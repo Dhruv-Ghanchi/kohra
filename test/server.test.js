@@ -40,7 +40,7 @@ before(async () => {
 after(() => { noAi.server.close(); withAi.server.close(); });
 
 test('health reports AI availability', async () => {
-  assert.deepEqual(await (await fetch(`${noAi.base}/api/health`)).json(), { ok: true, ai: false, aiProvider: 'gemini', aiStatus: null, sensors: false });
+  assert.deepEqual(await (await fetch(`${noAi.base}/api/health`)).json(), { ok: true, ai: false, aiProvider: 'gemini', aiStatus: null, sensors: false, community: true });
   const h = await (await fetch(`${withAi.base}/api/health`)).json();
   assert.equal(h.ai, true);
   assert.equal(h.aiProvider, 'gemini');
