@@ -20,6 +20,9 @@ const GROQ_DEFAULT_MODEL = 'openai/gpt-oss-120b';
 const FALLBACK_MODELS = ['gemini-3.5-flash', 'gemini-3-flash-preview', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.6-flash'];
 const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
 const MODEL_FALLBACK_STATUS = new Set([404, 429, 503]);
+// Per-call budget: primary + backup provider must fit inside Vercel's 30 s function limit.
+const AI_TIMEOUT_MS = Number(process.env.AI_TIMEOUT_MS) || 12_000;
+const HI_BANDS = ' Name the US AQI band in Hindi: Good=अच्छा, Moderate=मध्यम, Unhealthy for sensitive groups=संवेदनशील लोगों के लिए अस्वास्थ्यकर, Unhealthy=अस्वास्थ्यकर, Very unhealthy=बहुत अस्वास्थ्यकर, Hazardous=खतरनाक. Never leave English band names in a Hindi answer.';
 const retryPause = () => new Promise((resolve) => setTimeout(resolve, 300));
 const isRetryableTransportError = (error) => error?.name === 'TypeError';
 
@@ -103,7 +106,7 @@ export function createAI({ provider = 'gemini', apiKey, model, backend, fetchImp
   const preferredModel = model || (provider === 'groq' ? GROQ_DEFAULT_MODEL : FALLBACK_MODELS[0]);
   const models = provider === 'groq' ? [preferredModel] : [...new Set([preferredModel, ...FALLBACK_MODELS])];
   const useSdk = provider === 'gemini' && enabled && fetchImpl === fetch;
-  const sdk = useSdk ? new GoogleGenAI({ apiKey, vertexai: kind === 'vertex', httpOptions: { timeout: 25_000 } }) : null;
+  const sdk = useSdk ? new GoogleGenAI({ apiKey, vertexai: kind === 'vertex', httpOptions: { timeout: AI_TIMEOUT_MS } }) : null;
   let active = 0;
   const last = { status: 'untested', at: null, detail: null };
 
@@ -212,7 +215,7 @@ export function createAI({ provider = 'gemini', apiKey, model, backend, fetchImp
             method: 'POST',
             headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
             body: JSON.stringify(requestBody),
-            signal: AbortSignal.timeout(25_000),
+            signal: AbortSignal.timeout(AI_TIMEOUT_MS),
           });
         } catch (err) {
           if (attempt === 0 && isRetryableTransportError(err)) {
@@ -283,7 +286,7 @@ export function createAI({ provider = 'gemini', apiKey, model, backend, fetchImp
             method: 'POST',
             headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
             body: JSON.stringify({ systemInstruction: { parts: [{ text: SYSTEM }] }, ...body }),
-            signal: AbortSignal.timeout(25_000),
+            signal: AbortSignal.timeout(AI_TIMEOUT_MS),
           });
         } catch (err) {
           if (attempt === 0 && isRetryableTransportError(err)) {
@@ -375,7 +378,7 @@ export function createAI({ provider = 'gemini', apiKey, model, backend, fetchImp
       return parsed.data;
     };
     const langRule = lang === 'hi'
-      ? ' Write summary, when, action, and impact in plain warm Hindi (Devanagari), keeping all digits in standard ASCII 0-9.'
+      ? ' Write summary, when, action, and impact in plain warm Hindi (Devanagari), keeping all digits in standard ASCII 0-9.' + HI_BANDS
       : '';
     const hasClaims = Boolean(facts?.claims && Object.keys(facts.claims).length);
     const claimNote = hasClaims
@@ -403,7 +406,7 @@ export function createAI({ provider = 'gemini', apiKey, model, backend, fetchImp
 
   async function ask(facts, profile, question, onProgress, { lang = 'en' } = {}) {
     const langRule = lang === 'hi'
-      ? ' Answer in plain warm Hindi (Devanagari) under 120 words using ASCII digits 0-9, no markdown.'
+      ? ' Answer in plain warm Hindi (Devanagari) under 120 words using ASCII digits 0-9, no markdown.' + HI_BANDS
       : ' Answer in under 120 words, plain text, no markdown.';
     // The question is JSON-encoded so it cannot close a delimiter or pose as FACTS.
     const raw = await grounded(
