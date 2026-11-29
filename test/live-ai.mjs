@@ -68,10 +68,11 @@ try {
       false,
       'live /api/plan must not recommend discretionary outdoor walks/play when air is unhealthy',
     );
+    const badNumbers = unsupportedNumbers(planText, planFacts, profile);
     assert.deepEqual(
-      unsupportedNumbers(planText, planFacts, profile),
+      badNumbers,
       [],
-      `live /api/plan must not contain ungrounded numbers or mismatched metric units; provider=${planResult.provider ?? 'rules'}, fallback=${planResult.aiError ?? 'none'}, plan=${planText}`,
+      `live /api/plan must not contain ungrounded numbers or mismatched metric units; unsupported=${JSON.stringify(badNumbers)}; provider=${planResult.provider ?? 'rules'}, fallback=${planResult.aiError ?? 'none'}, plan=${planText}`,
     );
     if (analysis.outdoorUnhealthy) {
       assert.doesNotMatch(planText, /\bwalk(?:ing)?\s+(?:would\s+)?sav(?:e|ing)\b/i, 'do not frame a discretionary walk as an exposure-saving option when unhealthy');
