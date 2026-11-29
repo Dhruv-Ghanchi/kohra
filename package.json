@@ -8,8 +8,8 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env server.js",
     "dev": "node --env-file-if-exists=.env --watch server.js",
-    "test": "node --test",
-    "check": "node --check server.js && node --test"
+    "test": "node --test test/*.test.js",
+    "check": "node --check server.js && node --test test/*.test.js"
   },
   "license": "MIT"
 }

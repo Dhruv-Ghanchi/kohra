@@ -1,6 +1,6 @@
 :root {
   --smog: #c9c7b8;
-  --ash: #77756a;
+  --ash: #5f5d54; /* 5.3:1 on --paper */
   --soot: #23271f;
   --paper: #e6e6dd;
   --sodium: #e39b2d;
@@ -66,7 +66,7 @@ button:disabled { opacity: .55; cursor: progress; }
 
 /* hero: the one loud thing on the page */
 .hero {
-  position: relative; min-height: min(92vh, 52rem); display: grid; align-items: end;
+  position: relative; min-height: min(78vh, 46rem); display: grid; align-items: end;
   color: var(--paper); overflow: hidden;
   background:
     linear-gradient(180deg, rgb(201 199 184 / calc(var(--haze) * .9)) 0%, transparent 70%),
@@ -81,6 +81,8 @@ h1 {
   max-width: 18ch; text-wrap: balance;
 }
 .num { font-variation-settings: 'opsz' 96; color: var(--sodium); font-variant-numeric: tabular-nums; }
+.caveat { margin: .8rem 0 0; max-width: 60ch; font-size: .95rem; color: #c9c7b8; }
+#share { margin-top: 1rem; }
 .sub { margin: 1.2rem 0 0; max-width: 60ch; font-size: var(--step-1); line-height: 1.45; color: #dcdbd0; }
 .status { margin: .8rem 0 0; min-height: 1.5em; color: var(--smog); }
 .chip { display: inline-block; padding: .1rem .6rem; border-radius: 6px; color: #fff; font-weight: 700; }
@@ -93,7 +95,8 @@ h2 { font: 800 var(--step-2)/1.1 var(--display); letter-spacing: -.02em; margin:
 .note { max-width: 62ch; color: var(--ash); font-size: .95rem; }
 
 .chart { margin: 0; }
-.chart svg { width: 100%; height: auto; display: block; overflow: visible; }
+.chart-scroll { overflow-x: auto; }
+.chart svg { width: 100%; min-width: 600px; height: auto; display: block; overflow: visible; }
 .chart figcaption { color: var(--ash); font-size: .95rem; margin-top: .5rem; max-width: 70ch; }
 .data-table summary { cursor: pointer; margin-top: 1rem; font-weight: 700; }
 .table-wrap { overflow-x: auto; }

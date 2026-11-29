@@ -31,8 +31,8 @@ const status = (msg) => { $('#status').textContent = msg; };
 // US EPA 2024 PM2.5 breakpoints -> band key, for colouring raw concentrations.
 const pmBand = (pm) => (pm <= 9 ? 'good' : pm <= 35.4 ? 'moderate' : pm <= 55.4 ? 'usg' : pm <= 125.4 ? 'unhealthy' : pm <= 225.4 ? 'very' : 'hazardous');
 
-async function api(path, body) {
-  const res = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : undefined);
+async function api(path, body, signal) {
+  const res = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal } : { signal });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(json.error || `Request failed (${res.status})`);
   return json;
@@ -64,6 +64,7 @@ function initSearch() {
   const input = $('#q');
   const list = $('#results');
   let timer;
+  let ctrl;
   let items = [];
   let active = -1;
 
@@ -78,9 +79,14 @@ function initSearch() {
     clearTimeout(timer);
     const q = input.value.trim();
     if (q.length < 2) return close();
+    list.replaceChildren(h('li', { role: 'option', 'aria-disabled': 'true' }, 'Searching…'));
+    list.hidden = false;
+    items = [];
     timer = setTimeout(async () => {
+      ctrl?.abort();
+      ctrl = new AbortController();
       try {
-        items = (await api(`/api/geocode?q=${encodeURIComponent(q)}`)).results;
+        items = (await api(`/api/geocode?q=${encodeURIComponent(q)}`, undefined, ctrl.signal)).results;
         list.replaceChildren(...items.map((r, i) => {
           const li = h('li', { role: 'option', id: `opt-${i}` }, r.name, h('small', {}, r.region));
           li.addEventListener('click', () => choose(r));
@@ -88,7 +94,7 @@ function initSearch() {
         }));
         if (!items.length) list.replaceChildren(h('li', { role: 'option', 'aria-disabled': 'true' }, 'No place by that name. Check the spelling.'));
         list.hidden = false;
-      } catch (e) { status(e.message); }
+      } catch (e) { if (e.name !== 'AbortError') status(e.message); }
     }, 300);
   });
   input.addEventListener('keydown', (e) => {
@@ -174,6 +180,8 @@ function renderHero(a) {
       ? [`Breathing here for a day is like smoking `, h('span', { class: 'num' }, fmt(n, 1)), ` cigarette${n === 1 ? '' : 's'}.`]
       : ['The air here is fairly clean today, under half a cigarette a day.']),
   );
+  $('#caveat').hidden = n < 0.5;
+  $('#share').hidden = false;
   const b = a.band;
   $('#sub').replaceChildren(
     h('span', { class: 'chip', style: `background:var(--b-${b.key})` }, `AQI ${fmt(a.aqi)}`), ` ${b.label}. `,
@@ -248,7 +256,7 @@ async function writePlan() {
     const r = await api('/api/plan', { ...state.loc, name: state.loc.name, profile: readProfile() });
     if (!r.ai) {
       renderRulePlan();
-      $('#plan-out').prepend(h('p', { class: 'ai-tag' }, 'Gemini is not set up on this server, so this plan comes from the built-in rules only.'));
+      $('#plan-out').prepend(h('p', { class: 'ai-tag' }, r.aiError ?? 'Gemini is not set up on this server, so this plan comes from the built-in rules only.'));
     } else {
       $('#plan-out').replaceChildren(h('p', {}, r.plan.summary), stepList(r.plan.steps), h('p', { class: 'ai-tag' }, 'Written by Gemini from the live numbers above.'));
     }
@@ -279,13 +287,18 @@ function renderTravel() {
   if (!state.cond) return;
   const f = new FormData($('#travel'));
   const from = f.get('from'); const to = f.get('to');
-  const km = Math.min(Math.max(Number(f.get('km')) || 0, 0.5), 100);
+  const rawKm = Number(f.get('km'));
+  if (!rawKm || rawKm <= 0) {
+    $('#travel-out').replaceChildren(h('p', { class: 'lede' }, 'Enter how far you travel each way to see what switching would change.'));
+    return;
+  }
+  const km = Math.min(rawKm, 100);
   const s = commuteSwap({ km, from, to, ambientPm: state.analysis.pm25 ?? state.analysis.pm24 });
   const sign = (n) => (n > 0 ? 'good' : n < 0 ? 'bad' : '');
   const item = (dt, dd, cls) => h('div', {}, h('dt', {}, dt), h('dd', { class: cls }, dd));
   $('#travel-out').replaceChildren(
-    item('CO₂ kept out of the air each month', `${fmt(s.co2SavedKg, 1)} kg`, sign(s.co2SavedKg)),
-    item('PM2.5 not emitted each month', `${fmt(s.pmSavedG, 1)} g`, sign(s.pmSavedG)),
+    item('CO₂ avoided each month (climate)', `${fmt(s.co2SavedKg, 1)} kg`, sign(s.co2SavedKg)),
+    item('PM2.5 kept out of local air each month', `${fmt(s.pmSavedG, 1)} g`, sign(s.pmSavedG)),
     item('Smog you breathe per trip', `${s.doseChangePct > 0 ? '+' : ''}${fmt(s.doseChangePct)}%`, sign(-s.doseChangePct)),
     item('Time per trip', `${s.minutesChange > 0 ? '+' : ''}${s.minutesChange} min`, ''),
   );
@@ -309,6 +322,19 @@ async function ask() {
   }
 }
 
+async function share() {
+  const a = state.analysis;
+  if (!a) return;
+  const text = `Air in ${a.place} at ${hhmm(a.nowT)}: AQI ${fmt(a.aqi)} (${a.band.label}), PM2.5 ${fmt(a.pm25)} µg/m³.`
+    + (a.outdoor ? ` Cleanest time to be outside: ${hhmm(a.outdoor.best.t)}.` : '')
+    + ' Model estimate from Open-Meteo/CAMS, via Kohra.';
+  try {
+    if (navigator.share) await navigator.share({ title: 'Today\u2019s air', text, url: location.origin });
+    else { await navigator.clipboard.writeText(text); status('Copied today\u2019s air summary. Paste it into your family or building group.'); }
+  } catch (e) { if (e.name !== 'AbortError') status('Sharing is blocked in this browser.'); }
+}
+
+$('#share').addEventListener('click', share);
 initSearch();
 initForms();
 const last = store.get().loc;

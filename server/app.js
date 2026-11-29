@@ -4,7 +4,7 @@ import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { analyze, nowIndex } from '../public/js/engine.js';
 import { createDataSource } from './data.js';
-import { createGemini, factsFor } from './gemini.js';
+import { createGemini, factsFor, GroundingError } from './gemini.js';
 import { createLimiter } from './ratelimit.js';
 import * as v from './validate.js';
 
@@ -53,7 +53,12 @@ export function createApp({ env = process.env, fetchImpl = fetch } = {}) {
       const analysis = analyze(await load(lat, lon, body.name), profile);
       if (!ai.enabled) return { ai: false, analysis };
       if (!aiLimit(ip)) throw new v.HttpError(429, 'Too many AI requests. Wait a minute and try again.');
-      return { ai: true, analysis, plan: await ai.plan(factsFor(analysis), profile) };
+      try {
+        return { ai: true, analysis, plan: await ai.plan(factsFor(analysis), profile) };
+      } catch (err) {
+        console.error('[plan] Gemini failed:', err.message);
+        return { ai: false, analysis, aiError: 'Gemini could not write a checked plan right now, so this plan comes from the built-in rules.' };
+      }
     },
 
     'POST /api/ask': async ({ body }, ip) => {
@@ -64,13 +69,20 @@ export function createApp({ env = process.env, fetchImpl = fetch } = {}) {
       if (!aiLimit(ip)) throw new v.HttpError(429, 'Too many AI requests. Wait a minute and try again.');
       const profile = v.profile(body.profile);
       const analysis = analyze(await load(lat, lon, body.name), profile);
-      return { answer: await ai.ask(factsFor(analysis), profile, question) };
+      try {
+        return { answer: await ai.ask(factsFor(analysis), profile, question) };
+      } catch (err) {
+        console.error('[ask] Gemini failed:', err.message);
+        throw new v.HttpError(502, err instanceof GroundingError
+          ? 'The AI answer used numbers that are not in today\'s data, so it was withheld. Try rephrasing.'
+          : 'Gemini did not answer. Air data is fine; try the question again in a moment.');
+      }
     },
   };
 
   return async function handler(req, res) {
     const url = new URL(req.url, 'http://localhost');
-    const ip = (env.TRUST_PROXY ? req.headers['x-forwarded-for']?.split(',')[0].trim() : null) || req.socket.remoteAddress || 'unknown';
+    const ip = clientIp(req, Number(env.TRUST_PROXY) || 0);
     try {
       if (url.pathname.startsWith('/api/')) {
         const route = routes[`${req.method} ${url.pathname}`];
@@ -81,12 +93,22 @@ export function createApp({ env = process.env, fetchImpl = fetch } = {}) {
       }
       return await serveStatic(url.pathname, res);
     } catch (err) {
-      const status = err instanceof v.HttpError ? err.status : 502;
-      if (status >= 500) console.error(`[${req.method} ${url.pathname}]`, err.message);
-      const message = status === 502 ? 'A data service did not answer. Try again in a moment.' : err.message;
+      const known = err instanceof v.HttpError;
+      const status = known ? err.status : 502;
+      if (!known) console.error(`[${req.method} ${url.pathname}]`, err.message);
+      const message = known ? err.message : 'The air-quality service did not answer. Try again in a moment.';
       return send(res, status, { error: message });
     }
   };
+}
+
+/**
+ * Client IP for rate limiting. Callers can forge the start of X-Forwarded-For,
+ * so with N trusted proxies we take the Nth entry from the right.
+ */
+export function clientIp(req, hops) {
+  const parts = String(req.headers['x-forwarded-for'] ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  return (hops > 0 && parts.length >= hops ? parts[parts.length - hops] : null) || req.socket.remoteAddress || 'unknown';
 }
 
 function send(res, status, obj) {
@@ -112,7 +134,12 @@ async function readJson(req) {
 }
 
 async function serveStatic(pathname, res) {
-  const rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
+  let rel;
+  try {
+    rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
+  } catch {
+    throw new v.HttpError(400, 'Bad path.');
+  }
   const file = normalize(join(PUBLIC, rel));
   if (!file.startsWith(PUBLIC.endsWith(sep) ? PUBLIC : PUBLIC + sep)) throw new v.HttpError(403, 'Forbidden.');
   let buf;

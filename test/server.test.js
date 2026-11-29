@@ -47,6 +47,8 @@ test('conditions merges air and weather and sets security headers', async () => 
 test('rejects bad coordinates and short searches', async () => {
   assert.equal((await fetch(`${noAi.base}/api/conditions?lat=999&lon=0`)).status, 400);
   assert.equal((await fetch(`${noAi.base}/api/geocode?q=a`)).status, 400);
+  assert.equal((await fetch(`${noAi.base}/api/conditions`)).status, 400, 'missing coordinates are not 0,0');
+  assert.equal((await fetch(`${noAi.base}/%ZZ`)).status, 400);
 });
 
 test('geocode returns trimmed results', async () => {
@@ -68,6 +70,15 @@ test('plan uses Gemini with the key in a header, not the URL', async () => {
   assert.equal(call.opts.headers['x-goog-api-key'], 'test-key');
   assert.ok(!call.url.includes('test-key'));
   assert.match(call.opts.body, /FACTS/);
+});
+
+test('plan falls back to rules with a reason when Gemini fails', async () => {
+  const broken = await serve({ GEMINI_API_KEY: 'k' }, stubFetch(data)); // stub returns 500 for Gemini
+  const r = await (await post(broken.base, '/api/plan', { lat: 28.6, lon: 77.2 })).json();
+  broken.server.close();
+  assert.equal(r.ai, false);
+  assert.match(r.aiError, /built-in rules/);
+  assert.ok(r.analysis.actions.length > 0);
 });
 
 test('ask: 503 without key, 429 past the AI rate limit', async () => {

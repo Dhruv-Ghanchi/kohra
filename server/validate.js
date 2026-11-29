@@ -2,6 +2,7 @@
 import { MODES, SOURCES } from '../public/js/engine.js';
 
 const num = (v, min, max) => {
+  if (v == null || (typeof v === 'string' && !v.trim())) return null;
   const n = Number(v);
   return Number.isFinite(n) && n >= min && n <= max ? n : null;
 };

@@ -26,6 +26,8 @@ export const dose = (pm, hours, activity = 'rest') => pm * (BREATHING[activity] 
 const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : NaN);
 const round = (x, d = 0) => Math.round(x * 10 ** d) / 10 ** d;
 const hourOf = (t) => Number(t.slice(11, 13));
+/** "07:00 today" / "02:00 tomorrow", relative to the current local hour. */
+export const when = (t, nowT) => `${t.slice(11, 16)} ${t.slice(0, 10) === nowT.slice(0, 10) ? 'today' : 'tomorrow'}`;
 
 /** Index of the current local hour in Open-Meteo's local-time hour list (-1 if absent). */
 export function nowIndex(times, offsetSec, nowMs = Date.now()) {
@@ -94,7 +96,9 @@ export function indoorScenarios({ outdoor, volume, cadr, sources = [] }) {
     { key: 'open', label: 'Windows open', pm: indoorPM({ ...base, ach: 4 }) },
     { key: 'closed', label: 'Windows shut', pm: indoorPM({ ...base, ach: 0.7 }) },
     { key: 'diy', label: 'Shut + DIY box-fan filter', pm: indoorPM({ ...base, ach: 0.7, cadr: 250 }) },
-    { key: 'purifier', label: cadr ? `Shut + your purifier (${cadr} m³/h)` : 'Shut + purifier (300 m³/h)', pm: indoorPM({ ...base, ach: 0.7, cadr: cadr || 300 }) },
+    cadr
+      ? { key: 'purifier', label: `Shut + your purifier (${cadr} m³/h)`, pm: indoorPM({ ...base, ach: 0.7, cadr }) }
+      : { key: 'purifier', label: 'Shut + a typical purifier (300 m³/h, assumed)', pm: indoorPM({ ...base, ach: 0.7, cadr: 300 }) },
   ];
 }
 
@@ -179,19 +183,21 @@ export function analyze(cond, profile = {}) {
   const add = (cat, priority, text, why) => actions.push({ cat, priority, text, why });
 
   if (outdoor) {
-    add('outdoor', 1, `Do outdoor time at ${outdoor.best.t.slice(11, 16)} (≈${outdoor.best.avg} µg/m³).`,
+    add('outdoor', 1, `Do outdoor time at ${when(outdoor.best.t, now.t)} (≈${outdoor.best.avg} µg/m³).`,
       walkSaving && walkSaving.pct > 0
         ? `That window cuts what you breathe in by ${walkSaving.pct}% versus ${walkSaving.against === 'usual' ? 'your usual time' : 'the dirtiest daylight slot'}.`
         : 'It is the cleanest daylight slot in the next 24 hours.');
   }
   if (lids.length) {
     const l = lids[0];
-    add('outdoor', 1, `Stay in from ${hours[l.start].t.slice(11, 16)} to ${hours[l.end - 1].t.slice(11, 16)} if you can.`,
+    add('outdoor', 1, `Stay in from ${when(hours[l.start].t, now.t)} until about ${when((hours[l.end] ?? hours[l.end - 1]).t, now.t)} if you can.`,
       'The mixing layer drops under 400 m with near-calm wind, so smog is trapped at breathing height.');
   }
   if (vent) {
-    add('indoor', 2, `Air the house for 15 minutes around ${vent.best.t.slice(11, 16)}.`,
-      `Outdoor PM2.5 is lowest then (≈${vent.best.avg} µg/m³), so you flush out cooking fumes without pulling in peak smog.`);
+    add('indoor', 2, `If you need to air the house, do it for 10–15 minutes around ${when(vent.best.t, now.t)}.`,
+      vent.best.avg > 55
+        ? `That is the cleanest forecast hour (≈${vent.best.avg} µg/m³) but still unhealthy, so only air out to clear cooking fumes, then shut windows and run any filter you have.`
+        : `Outdoor PM2.5 is lowest then (≈${vent.best.avg} µg/m³), so you clear cooking fumes without pulling in peak smog.`);
   }
   if (b.max > 100 || (sensitive && b.max > 50)) {
     add('outdoor', sensitive ? 1 : 2, 'Wear a well-fitted N95/FFP2 outside, not a cloth or surgical mask.',
@@ -199,19 +205,19 @@ export function analyze(cond, profile = {}) {
   }
   if (profile.heating === 'coal' || profile.heating === 'wood') {
     const out = now.pm25 ?? pm24;
-    const withFire = indoorPM({ outdoor: out, sourceMgph: SOURCES.coal.mgph });
-    const without = indoorPM({ outdoor: out });
+    const withFire = Math.round(indoorPM({ outdoor: out, sourceMgph: SOURCES.coal.mgph }) / 10) * 10;
+    const without = Math.round(indoorPM({ outdoor: out }));
     add('home', 1, 'Swap the coal/wood heater for an electric heater or extra layers.',
-      `In a closed 30 m³ room it lifts indoor PM2.5 from about ${without} to ${withFire} µg/m³, and it adds to the smog outside.`);
+      `Modelled for a closed 30 m³ room, it could lift indoor PM2.5 from about ${without} to roughly ${withFire} µg/m³, and its smoke adds to the smog outside.`);
   }
   if (['car', 'bike', 'auto'].includes(profile.commute) && Number(profile.commuteKm) > 0) {
     const alt = Number(profile.commuteKm) <= 3 ? 'walk' : 'metro';
     const s = commuteSwap({ km: Number(profile.commuteKm), from: profile.commute, to: alt, ambientPm: now.pm25 ?? pm24 });
     add('travel', 2, `Try the ${MODES[alt].label.toLowerCase()} instead of the ${MODES[profile.commute].label.toLowerCase()}.`,
-      `Over a month that keeps ${s.co2SavedKg} kg of CO₂ and ${s.pmSavedG} g of PM2.5 out of your city's air.`);
+      `Estimated with Indian-city factors, over a month that avoids ${s.pmSavedG} g of PM2.5 in your city's air and ${s.co2SavedKg} kg of climate-warming CO₂.`);
   }
-  add('community', 3, 'Report garbage or leaf burning on your city’s pollution complaint app.',
-    'Open burning is a big winter source and one complaint can stop a fire that affects a whole lane.');
+  add('community', 3, 'If you see garbage or leaf burning, report it through your local authority’s complaint channel.',
+    'Open burning is a large winter source of PM2.5 and its smoke stays at street level on calm days.');
 
   actions.sort((a, b2) => a.priority - b2.priority);
 

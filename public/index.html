@@ -32,7 +32,9 @@
       <div class="hero-copy">
         <p class="place" id="place">Where are you breathing today?</p>
         <h1 id="headline">Search your city or share your location to see what the air is doing right now.</h1>
+        <p class="caveat" id="caveat" hidden>The cigarette figure is a way to picture the last 24 hours of PM2.5 (22 µg/m³ for a day ≈ 1 cigarette, Berkeley Earth). It is not a medical equivalent.</p>
         <p class="sub" id="sub"></p>
+        <button type="button" id="share" class="ghost" hidden>Share today's air</button>
         <p class="status" id="status" role="status" aria-live="polite"></p>
       </div>
     </section>
@@ -42,7 +44,7 @@
         <h2 id="h-day">The next 24 hours</h2>
         <p class="lede" id="day-lede"></p>
         <figure class="chart">
-          <svg id="chart" role="img" aria-labelledby="chart-title"></svg>
+          <div class="chart-scroll"><svg id="chart" role="img" aria-labelledby="chart-title"></svg></div>
           <figcaption id="chart-title"></figcaption>
         </figure>
         <details class="data-table">
@@ -66,7 +68,7 @@
               <select name="commute" id="commute-select"></select>
             </label>
             <label>One-way distance
-              <span class="unit"><input type="number" name="commuteKm" min="0" max="100" step="0.5" value="8" inputmode="decimal"> km</span>
+              <span class="unit"><input type="number" name="commuteKm" min="0" max="100" step="0.5" placeholder="e.g. 8" inputmode="decimal"> km</span>
             </label>
             <label>Usual outdoor time
               <select name="usualHour" id="usual-hour"><option value="">No fixed time</option></select>
@@ -102,7 +104,7 @@
           <fieldset id="sources"><legend>Happening indoors</legend></fieldset>
         </form>
         <ul id="indoor-out" class="bars" aria-live="polite"></ul>
-        <p class="note">A DIY filter is a box fan with a MERV-13 or HEPA filter taped to its back. It costs a fraction of a purifier and runs on a fan's power.</p>
+        <p class="note">These are modelled estimates for one room, not readings from your home. A DIY filter is a box fan with a MERV-13 or HEPA filter taped to its back. It costs a fraction of a purifier and runs on a fan's power.</p>
       </section>
 
       <section aria-labelledby="h-move">
@@ -110,9 +112,10 @@
         <form id="travel" class="travel-form">
           <label>Instead of <select name="from" id="from-mode"></select></label>
           <label>try <select name="to" id="to-mode"></select></label>
-          <label>for <span class="unit"><input type="number" name="km" min="0.5" max="100" step="0.5" value="8" inputmode="decimal"> km each way</span></label>
+          <label>for <span class="unit"><input type="number" name="km" min="0.5" max="100" step="0.5" placeholder="e.g. 8" inputmode="decimal"> km each way</span></label>
         </form>
         <dl id="travel-out" class="impact" aria-live="polite"></dl>
+        <p class="note">Estimates use rounded Indian-city emission factors (listed in the README). PM2.5 is what your neighbours breathe; CO₂ is the climate cost.</p>
       </section>
 
       <section aria-labelledby="h-ask">
