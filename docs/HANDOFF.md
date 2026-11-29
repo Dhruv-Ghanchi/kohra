@@ -37,6 +37,7 @@
   - The private check-in link form is collapsed.
   - Mobile text is larger.
   - "Use my location" now shows the real place name through `/api/reverse`, which uses OSM Nominatim with coordinates rounded to about 1 km and a generic User-Agent.
+- The owner confirmed on their own phone on 2026-11-30 that "Use my location" shows the place name.
 - The mobile hero budget at 320 px went from 520 to 580 px because the larger text needs the room (test/e2e.playwright.mjs).
 - The threshold for households with children, elderly members or a breathing condition is confirmed live: precaution above US AQI 100 (35.4 µg/m³ limit).
 - 1-week pilot (PILOT_KIT.md): CLOSED by the project owner on 2026-11-30 ("it works"). This closes it on the owner's sign-off. No multi-resident result tables were recorded, so do not cite it as resident survey data.
