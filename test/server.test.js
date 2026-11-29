@@ -16,8 +16,14 @@ const severeData = upstream({ start: start - (start % 3600e3), offsetSec: 0, hou
 const plan = { summary: 'Hazy morning, clearer afternoon.', steps: [{ when: '14:00', category: 'outdoor', action: 'Walk now', impact: 'Lowest PM' }] };
 const gemini = () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify(plan) }] } }] });
 
-async function serve(env, fetchImpl) {
-  const server = createServer(createApp({ env, fetchImpl }));
+const validPlan = {
+  summary: 'Check the forecast before going out.',
+  steps: [{ factId: 'outdoor_window', when: '14:00', category: 'outdoor', action: 'Check the estimated window before going out.', impact: 'Lowest estimated daylight PM2.5.' }],
+};
+const validGemini = () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify(validPlan) }] } }] });
+
+async function serve(env, fetchImpl, options = {}) {
+  const server = createServer(createApp({ env, fetchImpl, ...options }));
   await new Promise((r) => server.listen(0, r));
   const base = `http://127.0.0.1:${server.address().port}`;
   return { server, base };
@@ -54,6 +60,8 @@ test('conditions merges air and weather, requests forecast_days=3, and coalesces
     assert.equal(r1.status, 200);
     assert.equal(r2.status, 200);
     assert.match(r1.headers.get('content-security-policy'), /default-src 'self'/);
+    assert.match(r1.headers.get('content-security-policy'), /object-src 'none'/);
+    assert.match(r1.headers.get('content-security-policy'), /frame-src 'none'/);
     assert.equal(countingFetch.calls.filter((c) => c.url.includes('air-quality-api')).length, 1, 'concurrent cold requests share one upstream fetch');
     assert.match(countingFetch.calls[0].url, /forecast_days=3/);
     const c = await r1.json();
@@ -176,7 +184,7 @@ test('Groq can be selected independently and uses its API key and model', async 
   }
 });
 
-test('Groq configuration names the missing key and invalid providers are rejected', async () => {
+test('AI configuration accepts either provider key and rejects invalid providers', async () => {
   const groq = await serve({ AI_PROVIDER: 'groq' }, stubFetch(data));
   try {
     const health = await (await fetch(`${groq.base}/api/health`)).json();
@@ -184,11 +192,73 @@ test('Groq configuration names the missing key and invalid providers are rejecte
     assert.equal(health.aiProvider, 'groq');
     const response = await post(groq.base, '/api/ask', { lat: 28.6, lon: 77.2, question: 'What should we do?' });
     assert.equal(response.status, 503);
-    assert.match((await response.json()).error, /GROQ_API_KEY is missing/);
+    assert.match((await response.json()).error, /GEMINI_API_KEY or GROQ_API_KEY/);
   } finally {
     groq.server.close();
   }
   assert.throws(() => createApp({ env: { AI_PROVIDER: 'unknown' } }), /AI_PROVIDER must be/);
+});
+
+test('backup-only configuration serves AI even when the preferred provider key is absent', async () => {
+  const fetchImpl = stubFetch(safeData, validGemini);
+  const automatic = await serve({ GROQ_API_KEY: 'groq-only-key' }, fetchImpl);
+  try {
+    const health = await (await fetch(`${automatic.base}/api/health`)).json();
+    assert.equal(health.aiProvider, 'groq', 'a sole Groq key is selected automatically');
+  } finally {
+    automatic.server.close();
+  }
+
+  const groq = await serve({ AI_PROVIDER: 'gemini', GROQ_API_KEY: 'groq-only-key' }, fetchImpl);
+  try {
+    const health = await (await fetch(`${groq.base}/api/health`)).json();
+    assert.equal(health.ai, true);
+    assert.equal(health.aiProvider, 'groq');
+    const response = await post(groq.base, '/api/plan', { lat: 28.6, lon: 77.2 });
+    const result = await response.json();
+    assert.equal(result.ai, true);
+    assert.equal(result.provider, 'groq');
+  } finally {
+    groq.server.close();
+  }
+});
+
+test('unreachable preferred provider falls back and health probe reports the working provider', async () => {
+  const aiFetch = stubFetch(safeData, validGemini);
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    const target = String(url);
+    calls.push(target);
+    if (target.includes('generativelanguage')) throw new TypeError('fetch failed');
+    return aiFetch(url, options);
+  };
+  const srv = await serve({ GEMINI_API_KEY: 'gemini-key', GROQ_API_KEY: 'groq-key' }, fetchImpl);
+  try {
+    const health = await (await fetch(`${srv.base}/api/health?probe=1`)).json();
+    assert.equal(health.aiProvider, 'groq');
+    assert.equal(health.aiStatus.lastCall, 'ok');
+
+    const result = await (await post(srv.base, '/api/plan', { lat: 28.6, lon: 77.2 })).json();
+    assert.equal(result.ai, true);
+    assert.equal(result.provider, 'groq');
+    assert.ok(calls.some((url) => url.includes('generativelanguage')));
+    assert.ok(calls.some((url) => url.includes('api.groq.com')));
+  } finally {
+    srv.server.close();
+  }
+});
+
+test('plan uses rules when both configured AI providers fail', async () => {
+  const srv = await serve({ GEMINI_API_KEY: 'gemini-key', GROQ_API_KEY: 'groq-key' }, stubFetch(safeData));
+  try {
+    const result = await (await post(srv.base, '/api/plan', { lat: 28.6, lon: 77.2 })).json();
+    assert.equal(result.ai, false);
+    assert.match(result.aiError, /Groq is unavailable/);
+    assert.match(result.aiError, /rules-based plan/);
+    assert.ok(result.analysis.actions.length > 0);
+  } finally {
+    srv.server.close();
+  }
 });
 
 test('plan falls back to rules with a reason when Gemini fails', async () => {
@@ -357,6 +427,50 @@ test('OpenAQ upstream failure is surfaced while regional conditions remain avail
   assert.equal(conditions.stations.reason, 'http_503');
 });
 
+test('slow optional OpenAQ enrichment is aborted without delaying live regional conditions', async () => {
+  const baseFetch = stubFetch(data);
+  const fetchImpl = async (url, opts) => {
+    if (String(url).includes('api.openaq.org')) {
+      return new Promise((resolve, reject) => {
+        if (opts.signal.aborted) {
+          reject(opts.signal.reason);
+          return;
+        }
+        opts.signal.addEventListener('abort', () => reject(opts.signal.reason), { once: true });
+      });
+    }
+    return baseFetch(url, opts);
+  };
+  const srv = await serve({ OPENAQ_API_KEY: 'oaq-test' }, fetchImpl, { stationTimeoutMs: 25 });
+  try {
+    const started = Date.now();
+    const response = await fetch(`${srv.base}/api/conditions?lat=28.6&lon=77.2&name=Delhi`);
+    const conditions = await response.json();
+    assert.equal(response.status, 200);
+    assert.ok(Date.now() - started < 1000, 'optional station timeout should not hold the core forecast open');
+    assert.ok(conditions.hours.length > 0);
+    assert.equal(conditions.stations.reason, 'timeout');
+    assert.equal(conditions.stations.coverage, 'error');
+  } finally {
+    srv.server.close();
+  }
+});
+
+test('malformed Open-Meteo responses are rejected instead of being normalized silently', async () => {
+  const baseFetch = stubFetch(data);
+  const fetchImpl = (url, opts) => String(url).includes('air-quality-api')
+    ? Promise.resolve({ ok: true, status: 200, json: async () => ({ hourly: {} }) })
+    : baseFetch(url, opts);
+  const srv = await serve({}, fetchImpl);
+  try {
+    const response = await fetch(`${srv.base}/api/conditions?lat=28.6&lon=77.2`);
+    assert.equal(response.status, 502);
+    assert.match((await response.json()).error, /air-quality service did not answer/);
+  } finally {
+    srv.server.close();
+  }
+});
+
 test('limiter resets after its window', () => {
   let t = 0;
   const allow = createLimiter({ limit: 1, windowMs: 1000, now: () => t });
@@ -364,4 +478,15 @@ test('limiter resets after its window', () => {
   assert.equal(allow('a'), false);
   t = 1000;
   assert.equal(allow('a'), true);
+});
+
+test('limiter bounds identities without clearing active clients when capacity is reached', () => {
+  let t = 0;
+  const allow = createLimiter({ limit: 2, windowMs: 1000, maxEntries: 2, now: () => t });
+  assert.equal(allow('a'), true);
+  assert.equal(allow('b'), true);
+  assert.equal(allow('c'), false, 'new identities fail closed while all slots are active');
+  assert.equal(allow('a'), true, 'capacity pressure does not reset an active client');
+  t = 1000;
+  assert.equal(allow('c'), true, 'expired identities are reclaimed');
 });

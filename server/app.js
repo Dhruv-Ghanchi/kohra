@@ -48,7 +48,7 @@ const VENDOR = new Map([
 ]);
 
 const SECURITY_HEADERS = {
-  'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' https://tiles.openfreemap.org; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+  'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' https://tiles.openfreemap.org; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'strict-origin-when-cross-origin',
   'permissions-policy': 'geolocation=(self), camera=(), microphone=(self)',
@@ -82,9 +82,9 @@ async function sendEncoded(req, res, status, contentType, cacheControl, rawBuf) 
   return res.end(buf);
 }
 
-export function createApp({ env = process.env, fetchImpl = fetch } = {}) {
-  const data = createDataSource(fetchImpl, { openaqKey: env.OPENAQ_API_KEY || '' });
-  const provider = String(env.AI_PROVIDER || 'gemini').trim().toLowerCase();
+export function createApp({ env = process.env, fetchImpl = fetch, stationTimeoutMs } = {}) {
+  const data = createDataSource(fetchImpl, { openaqKey: env.OPENAQ_API_KEY || '', stationTimeoutMs });
+  const provider = String(env.AI_PROVIDER || (env.GEMINI_API_KEY ? 'gemini' : env.GROQ_API_KEY ? 'groq' : 'gemini')).trim().toLowerCase();
   const ai = createAI({
     provider,
     apiKey: provider === 'groq' ? env.GROQ_API_KEY : env.GEMINI_API_KEY,
@@ -94,7 +94,7 @@ export function createApp({ env = process.env, fetchImpl = fetch } = {}) {
   });
   const backupProvider = provider === 'groq' ? 'gemini' : 'groq';
   const backupKey = backupProvider === 'groq' ? env.GROQ_API_KEY : env.GEMINI_API_KEY;
-  const backupAi = backupKey && backupKey !== 'test-key'
+  const backupAi = backupKey
     ? createAI({
       provider: backupProvider,
       apiKey: backupKey,
@@ -103,20 +103,53 @@ export function createApp({ env = process.env, fetchImpl = fetch } = {}) {
       fetchImpl,
     })
     : null;
+  const configuredProviders = [ai, backupAi].filter((client) => client?.enabled);
+  let activeAi = configuredProviders[0] ?? ai;
 
   const dataLimit = createLimiter({ limit: 60, windowMs: 60_000 });
   const aiLimit = createLimiter({ limit: Number(env.AI_RATE_PER_MIN) || 8, windowMs: 60_000 });
 
+  function providerOrder() {
+    return [activeAi, ...configuredProviders.filter((client) => client !== activeAi)];
+  }
+
   async function runWithBackup(fn) {
-    try {
-      return { result: await fn(ai), provider: ai.provider };
-    } catch (err) {
-      const status = err?.statusCode;
-      if (backupAi?.enabled && (status === 429 || status === 503 || status === 404 || /429|503|quota|rate limit/i.test(err.message))) {
-        return { result: await fn(backupAi), provider: backupAi.provider };
+    let lastError;
+    const ordered = providerOrder();
+    for (let index = 0; index < ordered.length; index += 1) {
+      const client = ordered[index];
+      try {
+        const result = await fn(client);
+        activeAi = client;
+        return { result, provider: client.provider };
+      } catch (error) {
+        lastError = error instanceof Error ? error : new Error(String(error));
+        activeAi = client;
+        lastError.providerLabel = client.providerLabel;
+        lastError.providerStatus = client.status();
+        if (index < ordered.length - 1) {
+          console.warn(`[ai] ${client.providerLabel} failed; trying the configured backup: ${lastError.message}`);
+        }
       }
-      throw err;
     }
+    throw lastError;
+  }
+
+  async function probeProviders() {
+    let lastStatus = null;
+    for (const client of providerOrder()) {
+      activeAi = client;
+      lastStatus = await client.probe();
+      if (lastStatus.lastCall === 'ok') return lastStatus;
+    }
+    return lastStatus;
+  }
+
+  function providerFailure(err) {
+    return {
+      label: err?.providerLabel ?? activeAi.providerLabel,
+      status: err?.providerStatus ?? activeAi.status(),
+    };
   }
 
   async function load(lat, lon, place, countryCode) {
@@ -132,12 +165,13 @@ export function createApp({ env = process.env, fetchImpl = fetch } = {}) {
   const routes = {
     'GET /api/health': async ({ query }, ip) => {
       const sensors = Boolean(env.OPENAQ_API_KEY);
-      if (!ai.enabled) return { ok: true, ai: false, aiProvider: ai.provider, aiStatus: null, sensors };
+      if (!configuredProviders.length) return { ok: true, ai: false, aiProvider: provider, aiStatus: null, sensors };
       if (query.get('probe') === '1') {
         if (!aiLimit(ip)) throw new v.HttpError(429, 'Too many AI requests. Wait a minute and try again.');
-        return { ok: true, ai: true, aiProvider: ai.provider, aiStatus: await ai.probe(), sensors };
+        const aiStatus = await probeProviders();
+        return { ok: true, ai: true, aiProvider: activeAi.provider, aiStatus, sensors };
       }
-      return { ok: true, ai: true, aiProvider: ai.provider, aiStatus: ai.status(), sensors };
+      return { ok: true, ai: true, aiProvider: activeAi.provider, aiStatus: activeAi.status(), sensors };
     },
 
     'GET /api/geocode': async ({ query }) => {
@@ -162,19 +196,19 @@ export function createApp({ env = process.env, fetchImpl = fetch } = {}) {
           : 'Outdoor conditions trigger the precaution rule. The plan is rules-based here because text checks cannot guarantee safe AI advice.';
         return { ai: false, analysis, aiError };
       }
-      if (!ai.enabled) return { ai: false, analysis };
+      if (!configuredProviders.length) return { ai: false, analysis };
       if (!aiLimit(ip)) throw new v.HttpError(429, 'Too many AI requests. Wait a minute and try again.');
       try {
         const out = await runWithBackup((client) => client.plan(factsFor(analysis, profile), profile, { lang }));
         return { ai: true, provider: out.provider, analysis, plan: out.result };
       } catch (err) {
         console.error('[plan] AI provider failed:', err.message);
-        const st = ai.status();
+        const failed = providerFailure(err);
         const detail = err instanceof GroundingError
           ? 'The answer failed the numeric grounding check.'
           : err instanceof ModelOutputError
-            ? `${ai.providerLabel} returned a plan in an invalid format.`
-            : `${ai.providerLabel} is unavailable (${st.lastCall}${st.lastDetail ? `: ${st.lastDetail}` : ''}).`;
+            ? `${failed.label} returned a plan in an invalid format.`
+            : `${failed.label} is unavailable (${failed.status.lastCall}${failed.status.lastDetail ? `: ${failed.status.lastDetail}` : ''}).`;
         return { ai: false, analysis, aiError: `${detail} Showing the rules-based plan.` };
       }
     },
@@ -188,17 +222,17 @@ export function createApp({ env = process.env, fetchImpl = fetch } = {}) {
       const analysis = analyze(await load(lat, lon, body.name, body.countryCode), profile);
       const ruleAnswer = ruleBasedOutdoorAnswer(question, analysis, lang);
       if (ruleAnswer) return { answer: ruleAnswer, provider: 'rules' };
-      if (!ai.enabled) throw new v.HttpError(503, `The AI assistant is not configured on this server (${ai.requiredKey} is missing).`);
+      if (!configuredProviders.length) throw new v.HttpError(503, 'No GenAI provider is configured on this server (set GEMINI_API_KEY or GROQ_API_KEY).');
       if (!aiLimit(ip)) throw new v.HttpError(429, 'Too many AI requests. Wait a minute and try again.');
       try {
         const out = await runWithBackup((client) => client.ask(factsFor(analysis, profile), profile, question, undefined, { lang }));
         return { answer: out.result, provider: out.provider };
       } catch (err) {
         console.error('[ask] AI provider failed:', err.message);
-        const st = ai.status();
+        const failed = providerFailure(err);
         throw new v.HttpError(502, err instanceof GroundingError
           ? 'The AI answer failed the numeric grounding check, so it was withheld. Try rephrasing.'
-          : `${ai.providerLabel} did not answer (${st.lastCall}${st.lastDetail ? `: ${st.lastDetail}` : ''}). Air data is fine; try again later.`);
+          : `${failed.label} did not answer (${failed.status.lastCall}${failed.status.lastDetail ? `: ${failed.status.lastDetail}` : ''}). Air data is fine; try again later.`);
       }
     },
   };
@@ -247,7 +281,7 @@ export function createApp({ env = process.env, fetchImpl = fetch } = {}) {
           res.write(`event: done\ndata: ${JSON.stringify({ answer: ruleAnswer, provider: 'rules' })}\n\n`);
           return res.end();
         }
-        if (!ai.enabled) throw new v.HttpError(503, `The AI assistant is not configured on this server (${ai.requiredKey} is missing).`);
+        if (!configuredProviders.length) throw new v.HttpError(503, 'No GenAI provider is configured on this server (set GEMINI_API_KEY or GROQ_API_KEY).');
         if (!aiLimit(ip)) throw new v.HttpError(429, 'Too many AI requests. Wait a minute and try again.');
         res.writeHead(200, headersFor(req, {
           'content-type': 'text/event-stream; charset=utf-8',
@@ -262,11 +296,11 @@ export function createApp({ env = process.env, fetchImpl = fetch } = {}) {
           emit('done', { answer: out.result, provider: out.provider });
         } catch (err) {
           console.error('[ask/stream] AI provider failed:', err.message);
-          const st = ai.status();
+          const failed = providerFailure(err);
           emit('error', {
             error: err instanceof GroundingError
               ? 'The AI answer failed the numeric grounding check, so it was withheld. Try rephrasing.'
-              : `${ai.providerLabel} did not answer (${st.lastCall}${st.lastDetail ? `: ${st.lastDetail}` : ''}). Air data is fine; try again later.`,
+              : `${failed.label} did not answer (${failed.status.lastCall}${failed.status.lastDetail ? `: ${failed.status.lastDetail}` : ''}). Air data is fine; try again later.`,
           });
         }
         return res.end();

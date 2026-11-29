@@ -1,5 +1,7 @@
 // Live data from Open-Meteo (CAMS air quality + weather). No API key needed.
 // Optional OpenAQ v3 ground-station enrichment when OPENAQ_API_KEY is set.
+import { z } from 'zod';
+
 const AQ_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality';
 const WX_URL = 'https://api.open-meteo.com/v1/forecast';
 const GEO_URL = 'https://geocoding-api.open-meteo.com/v1/search';
@@ -7,6 +9,85 @@ const OPENAQ_URL = 'https://api.openaq.org/v3/locations';
 const TTL_MS = 10 * 60 * 1000; // CAMS updates hourly; 10 min cache is plenty
 const MAX_ENTRIES = 300;
 const STALE_CUTOFF_MS = 24 * 3600_000;
+const numberOrNull = z.number().finite().nullable();
+
+function alignedHourlySeries(series, keys) {
+  return series.superRefine((value, ctx) => {
+    for (const key of keys) {
+      if (value[key].length !== value.time.length) {
+        ctx.addIssue({ code: 'custom', path: [key], message: 'hourly array length does not match time' });
+      }
+    }
+  });
+}
+
+const AirSchema = z.object({
+  latitude: z.number().finite(),
+  longitude: z.number().finite(),
+  timezone: z.string(),
+  utc_offset_seconds: z.number().finite(),
+  hourly: alignedHourlySeries(z.object({
+    time: z.array(z.string()),
+    pm2_5: z.array(numberOrNull),
+    pm10: z.array(numberOrNull),
+    nitrogen_dioxide: z.array(numberOrNull),
+    us_aqi: z.array(numberOrNull),
+  }), ['pm2_5', 'pm10', 'nitrogen_dioxide', 'us_aqi']),
+});
+
+const WeatherSchema = z.object({
+  hourly: alignedHourlySeries(z.object({
+    time: z.array(z.string()),
+    temperature_2m: z.array(numberOrNull),
+    wind_speed_10m: z.array(numberOrNull),
+    wind_direction_10m: z.array(numberOrNull),
+    boundary_layer_height: z.array(numberOrNull),
+    relative_humidity_2m: z.array(numberOrNull),
+  }), ['temperature_2m', 'wind_speed_10m', 'wind_direction_10m', 'boundary_layer_height', 'relative_humidity_2m']),
+  daily: z.object({
+    sunrise: z.array(z.string()),
+    sunset: z.array(z.string()),
+  }),
+});
+
+const GeocodeSchema = z.object({
+  results: z.array(z.object({
+    name: z.string(),
+    admin1: z.string().nullable().optional(),
+    country: z.string().nullable().optional(),
+    latitude: z.number().finite(),
+    longitude: z.number().finite(),
+    country_code: z.string().nullable().optional(),
+  })).nullable().optional(),
+});
+
+const OpenAQLocationsSchema = z.object({
+  results: z.array(z.object({
+    id: z.number().int(),
+    name: z.string().nullable().optional(),
+    distance: z.number().finite().nullable().optional(),
+    sensors: z.array(z.object({
+      id: z.number().int(),
+      parameter: z.object({
+        id: z.number().int().optional(),
+        name: z.string().nullable().optional(),
+      }).nullable().optional(),
+    })).nullable().optional(),
+    coordinates: z.object({
+      latitude: z.number().finite(),
+      longitude: z.number().finite(),
+    }).nullable().optional(),
+    datetimeLast: z.object({ utc: z.string().nullable().optional() }).nullable().optional(),
+  })).nullable().optional(),
+});
+
+const OpenAQLatestSchema = z.object({
+  results: z.array(z.object({
+    sensorsId: z.number().int(),
+    value: z.number().finite(),
+    datetime: z.object({ utc: z.string() }),
+  })).nullable().optional(),
+});
 
 const unavailableStations = (reason, extra = {}) => ({
   available: false,
@@ -19,21 +100,33 @@ const unavailableStations = (reason, extra = {}) => ({
   ...extra,
 });
 
-export function createDataSource(fetchImpl = fetch, { openaqKey = '' } = {}) {
+export function createDataSource(fetchImpl = fetch, { openaqKey = '', stationTimeoutMs = 2500 } = {}) {
   const cache = new Map();
   const inFlight = new Map();
 
-  async function getJson(url, headers = {}) {
-    const res = await fetchImpl(url, { headers, signal: AbortSignal.timeout(10_000) });
+  async function getJson(url, headers = {}, signal, schema) {
+    const requestSignal = signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(10_000)])
+      : AbortSignal.timeout(10_000);
+    const res = await fetchImpl(url, { headers, signal: requestSignal });
     if (!res.ok) {
       const error = new Error(`Upstream ${new URL(url).host} returned ${res.status}`);
       error.status = res.status;
       throw error;
     }
-    return res.json();
+    const json = await res.json();
+    if (!schema) return json;
+    const parsed = schema.safeParse(json);
+    if (!parsed.success) {
+      const fields = parsed.error.issues.slice(0, 3).map((issue) => issue.path.join('.') || 'response');
+      const error = new Error(`Upstream ${new URL(url).host} returned an invalid response shape (${fields.join(', ')})`);
+      error.code = 'UPSTREAM_SCHEMA_INVALID';
+      throw error;
+    }
+    return parsed.data;
   }
 
-  async function fetchStations(lat, lon) {
+  async function fetchStations(lat, lon, signal) {
     if (!openaqKey) return unavailableStations('not_configured');
     try {
       const hdrs = { 'x-api-key': openaqKey };
@@ -41,6 +134,8 @@ export function createDataSource(fetchImpl = fetch, { openaqKey = '' } = {}) {
       const json = await getJson(
         `${OPENAQ_URL}?coordinates=${lat},${lon}&radius=15000&parameters_id=2&limit=25`,
         hdrs,
+        signal,
+        OpenAQLocationsSchema,
       );
       const results = json.results ?? [];
       const candidates = [];
@@ -86,7 +181,7 @@ export function createDataSource(fetchImpl = fetch, { openaqKey = '' } = {}) {
       const sliced = candidates.slice(0, 6);
       const items = await Promise.all(sliced.map(async ({ loc, pmSensor }) => {
         try {
-          const latest = await getJson(`${OPENAQ_URL}/${loc.id}/latest`, hdrs);
+          const latest = await getJson(`${OPENAQ_URL}/${loc.id}/latest`, hdrs, signal, OpenAQLatestSchema);
           const hit = (latest.results ?? []).find((r) => r.sensorsId === pmSensor.id);
           const readingMs = Date.parse(hit?.datetime?.utc ?? '');
           if (!hit || typeof hit.value !== 'number' || hit.value < 0 || !Number.isFinite(readingMs) || readingMs < cutoffMs) {
@@ -108,20 +203,28 @@ export function createDataSource(fetchImpl = fetch, { openaqKey = '' } = {}) {
         }
       }));
       const currentItems = items.filter(Boolean);
+      if (signal?.aborted && !currentItems.length) {
+        return unavailableStations('timeout', { totalFound: results.length, staleCount });
+      }
       const coverage = !currentItems.length
         ? (partial ? 'error' : 'stale_only')
         : (partial || staleCount > 0 ? 'partial' : 'live');
       return {
         available: true,
-        reason: currentItems.length ? 'ok' : 'no_recent_readings',
+        reason: signal?.aborted ? 'timeout' : currentItems.length ? 'ok' : 'no_recent_readings',
         coverage,
-        partial,
+        partial: partial || Boolean(signal?.aborted),
         totalFound: results.length,
         staleCount,
         items: currentItems,
       };
     } catch (error) {
-      return unavailableStations(Number.isInteger(error?.status) ? `http_${error.status}` : 'unreachable');
+      const reason = error?.name === 'TimeoutError' || error?.name === 'AbortError'
+        ? 'timeout'
+        : error?.code === 'UPSTREAM_SCHEMA_INVALID'
+          ? 'invalid_response'
+          : Number.isInteger(error?.status) ? `http_${error.status}` : 'unreachable';
+      return unavailableStations(reason);
     }
   }
 
@@ -138,10 +241,11 @@ export function createDataSource(fetchImpl = fetch, { openaqKey = '' } = {}) {
     const work = (async () => {
       // past_days=1 (24h history) + forecast_days=3 (today + next 2 days) guarantees a full 48h forward window at any hour.
       const common = `latitude=${lat}&longitude=${lon}&timezone=auto&past_days=1&forecast_days=3`;
+      const stationSignal = openaqKey ? AbortSignal.timeout(stationTimeoutMs) : undefined;
       const [aq, wx, stations] = await Promise.all([
-        getJson(`${AQ_URL}?${common}&hourly=pm2_5,pm10,nitrogen_dioxide,us_aqi`),
-        getJson(`${WX_URL}?${common}&wind_speed_unit=ms&hourly=temperature_2m,wind_speed_10m,wind_direction_10m,boundary_layer_height,relative_humidity_2m&daily=sunrise,sunset`),
-        fetchStations(lat, lon),
+        getJson(`${AQ_URL}?${common}&hourly=pm2_5,pm10,nitrogen_dioxide,us_aqi`, {}, undefined, AirSchema),
+        getJson(`${WX_URL}?${common}&wind_speed_unit=ms&hourly=temperature_2m,wind_speed_10m,wind_direction_10m,boundary_layer_height,relative_humidity_2m&daily=sunrise,sunset`, {}, undefined, WeatherSchema),
+        fetchStations(lat, lon, stationSignal),
       ]);
       const data = normalize(aq, wx, place, stations);
       if (cache.size >= MAX_ENTRIES) cache.delete(cache.keys().next().value);
@@ -158,7 +262,7 @@ export function createDataSource(fetchImpl = fetch, { openaqKey = '' } = {}) {
   }
 
   async function geocode(q) {
-    const json = await getJson(`${GEO_URL}?name=${encodeURIComponent(q)}&count=6&language=en&format=json`);
+    const json = await getJson(`${GEO_URL}?name=${encodeURIComponent(q)}&count=6&language=en&format=json`, {}, undefined, GeocodeSchema);
     return (json.results ?? []).map((r) => ({
       name: r.name,
       region: [r.admin1, r.country].filter(Boolean).join(', '),
