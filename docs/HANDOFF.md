@@ -15,3 +15,9 @@
 
 ## Watch out
 - Never commit .env. Feed + AI/check-in limits use Upstash Redis when KV_REST_API_* is set (Vercel); else in-memory, --max-instances=1. TRUST_PROXY=2 behind the ALB.
+
+## 2026-11-29 update
+- Upstash Redis now backs the city feed and AI/check-in limits on Vercel.
+- `npm run sim:users`: 10 synthetic personas plus 1 attacker against production. All checks passed; see docs/validation/SIMULATED_USERS.md. This is synthetic, not pilot evidence.
+- `npm run a11y:live`: 0 axe WCAG 2.2 AA violations in production at mobile and desktop widths.
+- Still needs people: the 1-week real pilot (PILOT_KIT.md) and the manual NVDA/Narrator pass.

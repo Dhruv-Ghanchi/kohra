@@ -16,7 +16,9 @@
     "check": "node --check server.js && node --test test/*.test.js",
     "bench": "node --expose-gc test/bench.mjs",
     "bench:check": "node --expose-gc test/bench.mjs --check",
-    "validate:estimates": "node --env-file-if-exists=.env test/validate-estimates.mjs"
+    "validate:estimates": "node --env-file-if-exists=.env test/validate-estimates.mjs",
+    "a11y:live": "node test/a11y-live.mjs",
+    "sim:users": "node test/sim-users.mjs"
   },
   "license": "MIT",
   "dependencies": {
