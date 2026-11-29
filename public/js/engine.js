@@ -143,6 +143,13 @@ export function commuteSwap({ km, from, to, days = 22, ambientPm }) {
 
 const SENSITIVE = (p) => p.kids || p.elderly || p.respiratory;
 
+/** Transport factors are South Asian city estimates; only use them there. */
+export const factorsCover = (lat, lon) => lat >= 5 && lat <= 38 && lon >= 60 && lon <= 98;
+
+// US EPA 2024: PM2.5 above 35.4 is unhealthy for sensitive groups, above 55.4 unhealthy for all.
+const SENSITIVE_PM = 35.4;
+const UNHEALTHY_PM = 55.4;
+
 /**
  * The core reasoning step: turns live conditions + household profile into
  * facts and prioritised actions. Everything the AI says is grounded in this.
@@ -182,11 +189,19 @@ export function analyze(cond, profile = {}) {
   const actions = [];
   const add = (cat, priority, text, why) => actions.push({ cat, priority, text, why });
 
+  const limit = sensitive ? SENSITIVE_PM : UNHEALTHY_PM;
+  const outdoorUnhealthy = Boolean(outdoor && outdoor.best.avg > limit);
   if (outdoor) {
-    add('outdoor', 1, `Do outdoor time at ${when(outdoor.best.t, now.t)} (≈${outdoor.best.avg} µg/m³).`,
-      walkSaving && walkSaving.pct > 0
-        ? `That window cuts what you breathe in by ${walkSaving.pct}% versus ${walkSaving.against === 'usual' ? 'your usual time' : 'the dirtiest daylight slot'}.`
-        : 'It is the cleanest daylight slot in the next 24 hours.');
+    const saving = walkSaving && walkSaving.pct > 0
+      ? ` It cuts what you breathe in by ${walkSaving.pct}% versus ${walkSaving.against === 'usual' ? 'your usual time' : 'the dirtiest daylight slot'}.`
+      : '';
+    if (outdoorUnhealthy) {
+      add('outdoor', 1, `Avoid outdoor exercise today${sensitive ? ', especially for children, older adults or anyone with a breathing condition' : ''}. If you must go out, ${when(outdoor.best.t, now.t)} is the least bad time (≈${outdoor.best.avg} µg/m³).`,
+        `Even the cleanest daylight hour is above the ${sensitive ? 'sensitive-group' : 'unhealthy'} level of ${limit} µg/m³, so keep trips short and easy.${saving}`);
+    } else {
+      add('outdoor', 1, `Do outdoor time at ${when(outdoor.best.t, now.t)} (≈${outdoor.best.avg} µg/m³).`,
+        `It is the cleanest daylight slot in the next 24 hours.${saving}`);
+    }
   }
   if (lids.length) {
     const l = lids[0];
@@ -210,7 +225,7 @@ export function analyze(cond, profile = {}) {
     add('home', 1, 'Swap the coal/wood heater for an electric heater or extra layers.',
       `Modelled for a closed 30 m³ room, it could lift indoor PM2.5 from about ${without} to roughly ${withFire} µg/m³, and its smoke adds to the smog outside.`);
   }
-  if (['car', 'bike', 'auto'].includes(profile.commute) && Number(profile.commuteKm) > 0) {
+  if (['car', 'bike', 'auto'].includes(profile.commute) && Number(profile.commuteKm) > 0 && factorsCover(cond.lat, cond.lon)) {
     const alt = Number(profile.commuteKm) <= 3 ? 'walk' : 'metro';
     const s = commuteSwap({ km: Number(profile.commuteKm), from: profile.commute, to: alt, ambientPm: now.pm25 ?? pm24 });
     add('travel', 2, `Try the ${MODES[alt].label.toLowerCase()} instead of the ${MODES[profile.commute].label.toLowerCase()}.`,
@@ -233,7 +248,9 @@ export function analyze(cond, profile = {}) {
     blh: now.blh,
     temp: now.temp,
     pm24,
+    whoMultiple: round(pm24 / 15, 1),
     cigarettes: cigarettes(pm24),
+    outdoorUnhealthy,
     peak: { t: peak.t, pm25: peak.pm25 },
     outdoor,
     walkSaving,

@@ -48,9 +48,9 @@ chat ───────────────────────► /a
    - `commuteSwap()` compares modes on CO₂, PM2.5 emitted, time and inhaled dose.
    - `analyze()` combines all of this with the profile into prioritised actions, each with its reason.
 3. **GenAI layer** (`server/gemini.js`): the server sends Gemini a compact FACTS JSON (only engine outputs) and the validated profile. The system prompt requires it to use only those numbers. `/api/plan` uses Gemini's structured output (`responseSchema`), so the UI always gets `{summary, steps[]}`. `/api/ask` answers free-form questions such as "Can my kids play outside after school?" in the same grounded way.
-4. **Grounding check:** every Gemini answer is scanned for numbers. Any figure above 24 that is not in FACTS (allowing rounding, plus N95 and MERV-13) makes the server retry once at temperature 0, telling the model which numbers were wrong. If it still invents figures, the plan falls back to the rule engine, and a Q&A answer is withheld with a clear message. The user's question is sent JSON-encoded in its own field, so it cannot close a delimiter or pose as FACTS.
+4. **Grounding check:** every Gemini answer is scanned for numbers. Every percentage, and any other figure above 24, must appear in FACTS (allowing rounding; names like N95, PM2.5 and MERV-13 and clock times are ignored) makes the server retry once at temperature 0, telling the model which numbers were wrong. If it still invents figures, the plan falls back to the rule engine, and a Q&A answer is withheld with a clear message. The user's question is sent JSON-encoded in its own field, so it cannot close a delimiter or pose as FACTS.
 5. **Graceful degradation:** without a `GEMINI_API_KEY`, or if Gemini fails, everything except the AI wording still works from the rule engine, and the UI says why.
-6. **No invented personal numbers:** commute impact appears only after the user enters a distance. An assumed purifier is labelled "assumed". Indoor and travel figures are labelled as modelled estimates right next to them, and the cigarette headline carries its caveat next to it.
+7. **No invented personal numbers:** commute impact appears only after the user enters a distance. An assumed purifier is labelled "assumed". Indoor and travel figures are labelled as modelled estimates right next to them, and the cigarette headline carries its caveat next to it.
 
 ## Tech stack and why
 
@@ -74,16 +74,21 @@ Other commands:
 
 ```bash
 npm run dev      # restart on file changes, loads .env
-npm test         # 28 unit + integration tests (offline, stubbed upstreams)
+npm test         # 35 unit + integration tests (offline, stubbed upstreams)
 npm run check    # syntax check + tests
 ```
 
-Get a free Gemini key at https://aistudio.google.com/apikey. Environment variables:
+Use either an AI Studio key (https://aistudio.google.com/apikey, starts with `AIza`) or a Vertex AI express-mode key (starts with `AQ.`). The server picks the right endpoint from the key.
+
+**Check that Gemini really answers:** open `http://localhost:8080/api/health?probe=1`. `aiStatus.lastCall` must be `"ok"`. `"ai": true` alone only means a key is set. `error 403` means the key was rejected by that endpoint, and `error unreachable` means a network problem.
+
+Environment variables:
 
 | Variable | Required | Default | Purpose |
 |---|---|---|---|
 | `GEMINI_API_KEY` | for AI features | – | Gemini key, used only on the server |
-| `GEMINI_MODEL` | no | `gemini-3.6-flash` | any Gemini model that supports structured output |
+| `GEMINI_MODEL` | no | tries `gemini-3.6-flash`, `gemini-3.5-flash`, `gemini-2.5-flash` | preferred model; if the key cannot use it (HTTP 404) the next one is tried |
+| `GEMINI_BACKEND` | no | auto | `studio` (AI Studio keys, `AIza…`) or `vertex` (Vertex AI express keys, `AQ.…`); detected from the key |
 | `PORT` | no | `8080` | HTTP port |
 | `AI_RATE_PER_MIN` | no | `8` | AI calls allowed per client IP per minute |
 | `TRUST_PROXY` | no | `0` | number of trusted proxies in front of the app (Cloud Run: `1`). The client IP is read that many entries from the right of `X-Forwarded-For`, because callers can forge the left side |
@@ -114,7 +119,7 @@ gcloud run deploy kohra --source . --region asia-south1 --allow-unauthenticated 
 
 - **Security:** API key only on the server, sent in the `x-goog-api-key` header (never in a URL); strict CSP (`script-src 'self'`, `connect-src 'self'`), `nosniff`, `frame-ancestors 'none'`, a tight Permissions-Policy; whitelisted profile fields; numeric range checks; text cleaned and length-capped; 8 KB body limit; JSON-only POSTs; per-IP rate limits (general and AI); path-traversal-safe static server; generic 502 messages so upstream errors aren't leaked; all UI text rendered with `textContent` (no `innerHTML`); the user's question is JSON-encoded and marked untrusted, and model output is checked for numbers that are not in FACTS before it reaches the user; blank or null inputs are treated as missing, never as 0; malformed URL escapes return 400.
 - **Efficiency:** no dependencies or build; one round trip per place fetches both APIs in parallel; a 10-minute bounded server cache; compact FACTS payload to keep model tokens low; animation pauses off-screen and respects reduced motion.
-- **Testing:** 28 `node:test` cases cover the engine maths, inversion detection, window search, indoor model, commute impact, plan building, every API route, validation (including missing coordinates and null times), rate limiting, proxy IP handling, body limits, header placement of the key, path traversal, prompt-injection encoding, the grounding retry, and fallback to rules when Gemini fails.
+- **Testing:** 35 `node:test` cases cover the engine maths, inversion detection, window search, indoor model, commute impact, plan building, every API route, validation (including missing coordinates and null times), rate limiting, proxy IP handling, body limits, header placement of the key, path traversal, prompt-injection encoding, the grounding retry, fallback to rules when Gemini fails, Vertex/AI Studio endpoint selection, model fallback on 404, honest health probing, unhealthy-window wording and the South Asia limit on transport factors.
 - **Accessibility:** muted text meets 4.5:1 contrast, the chart keeps readable labels on phones (it scrolls sideways), skip link, semantic landmarks and headings, labelled form controls, ARIA combobox search with keyboard navigation, `aria-live` status, chart with a text caption plus a full data table, colour never the only signal (bands are always named), visible focus rings, Atkinson Hyperlegible body font, reduced-motion support, forced-colours support, responsive to 320 px.
 
 ## Assumptions and limitations
@@ -123,7 +128,8 @@ gcloud run deploy kohra --source . --region asia-south1 --allow-unauthenticated 
 - **Cigarette equivalence** uses Berkeley Earth's rule of thumb (22 µg/m³ PM2.5 for 24 h ≈ 1 cigarette). It is a communication device, not a medical equivalence.
 - **Breathing rates** (0.4 / 0.8 / 1.6 / 3.0 m³/h) are rounded adult values from the US EPA Exposure Factors Handbook. Children breathe more per kg of body weight, so their real dose is higher.
 - **Indoor model** uses penetration 0.8, deposition 0.2 /h, 0.7 air changes/h with windows shut and 4 /h with them open; the DIY filter is taken as 250 m³/h CADR. Indoor source rates (incense 10, mosquito coil 15, frying 5, coal/wood heater 60, candles 1 mg/h) are order-of-magnitude values from indoor-air studies; real values vary widely.
-- **Transport factors** (per passenger-km: car 150 g CO₂ / 30 mg PM2.5, motorbike 50/20, CNG auto 60/15, bus 30/6, metro 15/1, bicycle 0/2, walking 0/0) are rounded Indian-city estimates including brake, tyre and road dust. They are applied to any city, and the UI says they are Indian-city factors. In-transit exposure multipliers (car 0.8, metro 0.7, bus 1.1, two-wheeler/auto 1.3, walk/cycle 1.2) reflect typical commuter-exposure studies.
+- **Transport factors** (per passenger-km: car 150 g CO₂ / 30 mg PM2.5, motorbike 50/20, CNG auto 60/15, bus 30/6, metro 15/1, bicycle 0/2, walking 0/0) are rounded Indian-city estimates including brake, tyre and road dust. Commute numbers are shown only for places in South Asia (lat 5–38°, lon 60–98°); elsewhere the app says so instead of guessing. In-transit exposure multipliers (car 0.8, metro 0.7, bus 1.1, two-wheeler/auto 1.3, walk/cycle 1.2) reflect typical commuter-exposure studies.
+- **Outdoor advice** uses US EPA PM2.5 levels: if even the cleanest daylight window is above 55.4 µg/m³ (35.4 for households with children, older adults or breathing conditions), Kohra says to avoid outdoor exercise and names that hour only as the least bad time, never as a safe one.
 - **Ventilation advice** names the cleanest forecast hour. When that hour is still unhealthy (> 55 µg/m³), the app says to air out only to clear cooking fumes and then shut the windows.
 - **Inversion flag** is a heuristic (boundary layer < 400 m and wind < 2 m/s), not a full stability calculation.
 - **Grounding check** catches invented numbers, not every wrong sentence; it reduces hallucination risk but cannot remove it.

@@ -24,7 +24,7 @@ const MAX_BODY = 8 * 1024;
 
 export function createApp({ env = process.env, fetchImpl = fetch } = {}) {
   const data = createDataSource(fetchImpl);
-  const ai = createGemini({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL || undefined, fetchImpl });
+  const ai = createGemini({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL || undefined, backend: env.GEMINI_BACKEND, fetchImpl });
   const dataLimit = createLimiter({ limit: 60, windowMs: 60_000 });
   const aiLimit = createLimiter({ limit: Number(env.AI_RATE_PER_MIN) || 8, windowMs: 60_000 });
 
@@ -34,7 +34,15 @@ export function createApp({ env = process.env, fetchImpl = fetch } = {}) {
   }
 
   const routes = {
-    'GET /api/health': async () => ({ ok: true, ai: ai.enabled, model: ai.enabled ? ai.model : null }),
+    // ai = key configured; aiStatus.lastCall = what Gemini actually did. ?probe=1 makes a live test call.
+    'GET /api/health': async ({ query }, ip) => {
+      if (!ai.enabled) return { ok: true, ai: false, aiStatus: null };
+      if (query.get('probe') === '1') {
+        if (!aiLimit(ip)) throw new v.HttpError(429, 'Too many AI requests. Wait a minute and try again.');
+        return { ok: true, ai: true, aiStatus: await ai.probe() };
+      }
+      return { ok: true, ai: true, aiStatus: ai.status() };
+    },
 
     'GET /api/geocode': async ({ query }) => {
       const q = v.cleanText(query.get('q'), 60);

@@ -1,4 +1,4 @@
-import { analyze, commuteSwap, indoorScenarios, isLid, MODES, SOURCES } from './engine.js';
+import { analyze, commuteSwap, factorsCover, indoorScenarios, isLid, MODES, SOURCES, when } from './engine.js';
 import { createHaze } from './haze.js';
 
 const $ = (s) => document.querySelector(s);
@@ -45,18 +45,21 @@ const store = {
 
 /* ---------- location ---------- */
 
+let loadSeq = 0;
 async function loadPlace(loc) {
+  const seq = ++loadSeq;
   state.loc = loc;
   status(`Fetching live air and weather for ${loc.name}…`);
   try {
     const cond = await api(`/api/conditions?lat=${loc.lat}&lon=${loc.lon}&name=${encodeURIComponent(loc.name)}`);
+    if (seq !== loadSeq) return; // a newer place was chosen meanwhile
     if (cond.nowIdx < 0) throw new Error('The forecast did not include the current hour. Try again shortly.');
     state.cond = cond;
     store.set({ loc });
     status('');
     renderAll();
   } catch (e) {
-    status(`${e.message}`);
+    if (seq === loadSeq) status(e.message);
   }
 }
 
@@ -77,13 +80,13 @@ function initSearch() {
 
   input.addEventListener('input', () => {
     clearTimeout(timer);
+    ctrl?.abort();
     const q = input.value.trim();
     if (q.length < 2) return close();
     list.replaceChildren(h('li', { role: 'option', 'aria-disabled': 'true' }, 'Searching…'));
     list.hidden = false;
     items = [];
     timer = setTimeout(async () => {
-      ctrl?.abort();
       ctrl = new AbortController();
       try {
         items = (await api(`/api/geocode?q=${encodeURIComponent(q)}`, undefined, ctrl.signal)).results;
@@ -125,7 +128,7 @@ function readProfile() {
   const hour = f.get('usualHour');
   return {
     kids: f.has('kids'), elderly: f.has('elderly'), respiratory: f.has('respiratory'),
-    commute: f.get('commute'), commuteKm: Number(f.get('commuteKm')) || 0,
+    commute: f.get('commute'), commuteKm: Number(f.get('commuteKm')) || null,
     usualHour: hour === '' ? null : Number(hour), activityHours: Number(f.get('activityHours')),
     heating: f.get('heating'), sources: new FormData($('#indoor')).getAll('src'),
   };
@@ -143,7 +146,8 @@ function initForms() {
   if (saved) {
     const f = $('#profile');
     for (const k of ['kids', 'elderly', 'respiratory']) f.elements[k].checked = !!saved[k];
-    for (const k of ['commute', 'commuteKm', 'activityHours', 'heating']) if (saved[k] != null) f.elements[k].value = saved[k];
+    for (const k of ['commute', 'activityHours', 'heating']) if (saved[k] != null) f.elements[k].value = saved[k];
+    if (saved.commuteKm > 0) f.elements.commuteKm.value = saved.commuteKm;
     f.elements.usualHour.value = saved.usualHour ?? '';
     for (const box of $('#indoor').querySelectorAll('[name=src]')) box.checked = saved.sources?.includes(box.value);
     $('#from-mode').value = saved.commute === 'metro' ? 'car' : saved.commute;
@@ -180,7 +184,7 @@ function renderHero(a) {
       ? [`Breathing here for a day is like smoking `, h('span', { class: 'num' }, fmt(n, 1)), ` cigarette${n === 1 ? '' : 's'}.`]
       : ['The air here is fairly clean today, under half a cigarette a day.']),
   );
-  $('#caveat').hidden = n < 0.5;
+  $('#caveat').hidden = false;
   $('#share').hidden = false;
   const b = a.band;
   $('#sub').replaceChildren(
@@ -222,14 +226,14 @@ function renderDay(c, a) {
   const lidTxt = a.lids.length
     ? `The dark strip marks ${a.lids.reduce((s, l) => s + l.hours, 0)} hours when calm wind and a shallow mixing layer trap smog near the ground.`
     : 'No trapping inversion is forecast in the next 24 hours.';
-  $('#chart-title').textContent = `Hourly PM2.5 for ${c.place}, from ${hhmm(hrs[0].t)}. Peak ${fmt(a.peak.pm25)} µg/m³ at ${hhmm(a.peak.t)}. ${lidTxt}`;
+  $('#chart-title').textContent = `Hourly PM2.5 for ${c.place}, from ${when(hrs[0].t, a.nowT)}. Peak ${fmt(a.peak.pm25)} µg/m³ at ${when(a.peak.t, a.nowT)}. ${lidTxt}`;
   $('#day-lede').textContent = a.outdoor
-    ? `The cleanest daylight stretch is ${hhmm(a.outdoor.best.t)} at about ${a.outdoor.best.avg} µg/m³. The worst is ${hhmm(a.outdoor.worst.t)} at ${a.outdoor.worst.avg}.`
+    ? `The cleanest daylight stretch is ${when(a.outdoor.best.t, a.nowT)} at about ${a.outdoor.best.avg} µg/m³${a.outdoorUnhealthy ? ', which is still unhealthy' : ''}. The worst is ${when(a.outdoor.worst.t, a.nowT)} at ${a.outdoor.worst.avg}.`
     : 'There is no daylight left in the forecast window; plan for tomorrow morning.';
 
   $('#hour-table').replaceChildren(
     h('thead', {}, h('tr', {}, ['Time', 'PM2.5 µg/m³', 'US AQI', 'Wind m/s', 'Mixing layer m', 'Temp °C'].map((t) => h('th', { scope: 'col' }, t)))),
-    h('tbody', {}, hrs.map((x) => h('tr', {}, h('th', { scope: 'row' }, hhmm(x.t)), h('td', {}, fmt(x.pm25)), h('td', {}, fmt(x.aqi)), h('td', {}, fmt(x.wind, 1)), h('td', {}, fmt(x.blh)), h('td', {}, fmt(x.temp, 1))))),
+    h('tbody', {}, hrs.map((x) => h('tr', {}, h('th', { scope: 'row' }, when(x.t, a.nowT)), h('td', {}, fmt(x.pm25)), h('td', {}, fmt(x.aqi)), h('td', {}, fmt(x.wind, 1)), h('td', {}, fmt(x.blh)), h('td', {}, fmt(x.temp, 1))))),
   );
 }
 
@@ -287,6 +291,10 @@ function renderTravel() {
   if (!state.cond) return;
   const f = new FormData($('#travel'));
   const from = f.get('from'); const to = f.get('to');
+  if (!factorsCover(state.cond.lat, state.cond.lon)) {
+    $('#travel-out').replaceChildren(h('p', { class: 'lede' }, 'Commute estimates use South Asian city emission factors, so they are only shown for places in South Asia.'));
+    return;
+  }
   const rawKm = Number(f.get('km'));
   if (!rawKm || rawKm <= 0) {
     $('#travel-out').replaceChildren(h('p', { class: 'lede' }, 'Enter how far you travel each way to see what switching would change.'));
@@ -329,9 +337,12 @@ async function share() {
     + (a.outdoor ? ` Cleanest time to be outside: ${hhmm(a.outdoor.best.t)}.` : '')
     + ' Model estimate from Open-Meteo/CAMS, via Kohra.';
   try {
-    if (navigator.share) await navigator.share({ title: 'Today\u2019s air', text, url: location.origin });
-    else { await navigator.clipboard.writeText(text); status('Copied today\u2019s air summary. Paste it into your family or building group.'); }
-  } catch (e) { if (e.name !== 'AbortError') status('Sharing is blocked in this browser.'); }
+    if (navigator.share) { await navigator.share({ title: 'Today\u2019s air', text, url: location.origin }); return; }
+  } catch (e) { if (e.name === 'AbortError') return; }
+  try {
+    await navigator.clipboard.writeText(text);
+    status('Copied today\u2019s air summary. Paste it into your family or building group.');
+  } catch { status('Sharing is blocked in this browser. Select the summary text above to copy it.'); }
 }
 
 $('#share').addEventListener('click', share);

@@ -96,6 +96,7 @@ h2 { font: 800 var(--step-2)/1.1 var(--display); letter-spacing: -.02em; margin:
 
 .chart { margin: 0; }
 .chart-scroll { overflow-x: auto; }
+.scroll-hint { display: none; margin: 0 0 .4rem; color: var(--ash); font-size: .9rem; }
 .chart svg { width: 100%; min-width: 600px; height: auto; display: block; overflow: visible; }
 .chart figcaption { color: var(--ash); font-size: .95rem; margin-top: .5rem; max-width: 70ch; }
 .data-table summary { cursor: pointer; margin-top: 1rem; font-weight: 700; }
@@ -171,7 +172,11 @@ input[type="checkbox"] { width: 1.15rem; height: 1.15rem; accent-color: var(--li
   .search .ghost { width: 100%; }
   .ask { flex-wrap: wrap; }
   select { max-width: 100%; }
-  .hero-copy { padding-top: 3rem; }
+  .hero { min-height: 0; }
+  .hero-copy { padding: 2.5rem var(--gap) 2rem; }
+  h1 { font-size: 2.1rem; }
+  .sub { font-size: var(--step-0); }
+  .scroll-hint { display: block; }
   .bars li { grid-template-columns: 1fr; }
   .val { grid-column: 1; }
 }

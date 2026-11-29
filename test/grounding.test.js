@@ -62,3 +62,43 @@ test('clientIp trusts only the configured number of proxies from the right', () 
   assert.equal(clientIp(req, 1), '1.2.3.4');
   assert.equal(clientIp({ headers: {}, socket: { remoteAddress: '10.0.0.1' } }, 1), '10.0.0.1');
 });
+
+test('every percentage must come from FACTS, including small ones and 100%', () => {
+  const f = { walkSaving: { pct: 42 }, pm25: 70 };
+  assert.deepEqual(unsupportedNumbers('Smog causes 12% of deaths.', f), [12]);
+  assert.deepEqual(unsupportedNumbers('It is 100% safe.', f), [100]);
+  assert.deepEqual(unsupportedNumbers('Going at 14:00 cuts your dose by 42%. Wear an N95, walk 20 minutes.', f), []);
+});
+
+test('AQ. keys go to the Vertex express endpoint; AIza keys to AI Studio', async () => {
+  const urls = [];
+  const fetchImpl = async (url) => { urls.push(url); return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] }) }; };
+  await createGemini({ apiKey: 'AQ.test', fetchImpl }).probe();
+  await createGemini({ apiKey: 'AIzaTest', fetchImpl }).probe();
+  assert.match(urls[0], /^https:\/\/aiplatform\.googleapis\.com\/v1\/publishers\/google\/models\//);
+  assert.match(urls[1], /^https:\/\/generativelanguage\.googleapis\.com\//);
+});
+
+test('a model the key cannot use (404) falls through to the next model', async () => {
+  const urls = [];
+  const fetchImpl = async (url) => {
+    urls.push(url);
+    if (urls.length === 1) return { ok: false, status: 404, json: async () => ({}) };
+    return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] }) };
+  };
+  const ai = createGemini({ apiKey: 'k', model: 'gemini-x', fetchImpl });
+  const s = await ai.probe();
+  assert.equal(s.lastCall, 'ok');
+  assert.notEqual(s.model, 'gemini-x');
+});
+
+test('a rejected key is reported honestly by the probe', async () => {
+  const fetchImpl = async () => ({ ok: false, status: 403, json: async () => ({}) });
+  const s = await createGemini({ apiKey: 'k', fetchImpl }).probe();
+  assert.equal(s.lastCall, 'error 403');
+});
+
+test('a network failure is reported as unreachable, not untested', async () => {
+  const fetchImpl = async () => { throw new Error('ECONNREFUSED'); };
+  assert.equal((await createGemini({ apiKey: 'k', fetchImpl }).probe()).lastCall, 'error unreachable');
+});

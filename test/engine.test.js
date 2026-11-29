@@ -75,3 +75,22 @@ test('analyze builds a grounded, prioritised plan', () => {
   assert.match(texts, /metro/);
   assert.ok(a.actions.every((x, i, arr) => i === 0 || arr[i - 1].priority <= x.priority));
 });
+
+test('an unhealthy best window is not presented as a good time to go out', () => {
+  const { aq, wx } = upstream({ pm: () => 65 });
+  const cond = normalize(aq, wx, 'Delhi');
+  cond.nowIdx = 30;
+  const a = e.analyze(cond, { kids: true });
+  assert.equal(a.outdoorUnhealthy, true);
+  assert.match(a.actions[0].text, /^Avoid outdoor exercise/);
+  assert.ok(!a.actions.some((x) => x.text.startsWith('Do outdoor time')));
+  const clean = normalize(...Object.values(upstream({ pm: () => 8 })), 'Clean');
+  clean.nowIdx = 30;
+  assert.ok(e.analyze(clean, {}).actions.some((x) => x.text.startsWith('Do outdoor time')));
+});
+
+test('transport factors are limited to South Asia', () => {
+  assert.equal(e.factorsCover(28.6, 77.2), true); // Delhi
+  assert.equal(e.factorsCover(31.5, 74.3), true); // Lahore
+  assert.equal(e.factorsCover(50.06, 19.94), false); // Kraków
+});
