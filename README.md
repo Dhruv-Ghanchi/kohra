@@ -1,5 +1,7 @@
 # Kohra: plan your day around the smog
 
+**Live app:** https://getkohra.vercel.app (no sign-up; English and हिन्दी)
+
 **Kohra** (कोहरा, "fog/smog") is a GenAI assistant for families and communities living through winter smog. It reads **live** air-quality and weather data for any place on Earth, then works out:
 
 - **When to go out:** the best estimated (or least bad estimated) daylight hours in the next 24–48 h. A timing-based exposure comparison is shown only when Kohra's precaution threshold is not exceeded.
