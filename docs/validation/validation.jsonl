@@ -25,3 +25,12 @@
 {"at":"2026-11-30T00:28:00.966Z","city":"Lahore","error":"The operation was aborted due to timeout"}
 {"at":"2026-11-30T00:28:18.975Z","city":"Dhaka","error":"The operation was aborted due to timeout"}
 {"at":"2026-11-30T00:28:36.982Z","city":"Kathmandu","model":58.1,"ground":60.4,"monitors":6,"coverage":"partial"}
+{"at":"2026-11-30T09:57:22.595Z","city":"Delhi","model":64,"ground":136.7,"monitors":5,"coverage":"partial"}
+{"at":"2026-11-30T09:57:31.036Z","city":"Mumbai","model":116.2,"ground":68.1,"monitors":6,"coverage":"partial"}
+{"at":"2026-11-30T09:57:39.430Z","city":"Kolkata","model":26.4,"ground":39.1,"monitors":4,"coverage":"partial"}
+{"at":"2026-11-30T09:57:47.808Z","city":"Lucknow","model":95.2,"ground":51.7,"monitors":4,"coverage":"partial"}
+{"at":"2026-11-30T09:57:56.187Z","city":"Patna","model":66.8,"ground":37.2,"monitors":2,"coverage":"partial"}
+{"at":"2026-11-30T09:58:04.577Z","city":"Bengaluru","model":24,"ground":35.3,"monitors":4,"coverage":"partial"}
+{"at":"2026-11-30T09:58:12.967Z","city":"Lahore","model":106.4,"ground":198.9,"monitors":6,"coverage":"partial"}
+{"at":"2026-11-30T09:58:21.357Z","city":"Dhaka","model":17.8,"ground":31,"monitors":6,"coverage":"partial"}
+{"at":"2026-11-30T09:58:29.734Z","city":"Kathmandu","model":20.2,"ground":31.1,"monitors":6,"coverage":"partial"}
