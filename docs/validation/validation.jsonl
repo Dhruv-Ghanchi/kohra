@@ -196,3 +196,12 @@
 {"at":"2026-12-09T06:50:38.098Z","city":"Lahore","error":"The operation was aborted due to timeout"}
 {"at":"2026-12-09T06:50:56.101Z","city":"Dhaka","error":"The operation was aborted due to timeout"}
 {"at":"2026-12-09T06:51:14.109Z","city":"Kathmandu","model":48.7,"ground":83.7,"monitors":6,"coverage":"partial"}
+{"at":"2026-12-09T22:33:35.348Z","city":"Delhi","model":42.6,"ground":172,"monitors":3,"coverage":"partial"}
+{"at":"2026-12-09T22:33:43.779Z","city":"Mumbai","model":53.9,"ground":97.5,"monitors":4,"coverage":"partial"}
+{"at":"2026-12-09T22:33:52.354Z","city":"Kolkata","error":"The operation was aborted due to timeout"}
+{"at":"2026-12-09T22:34:10.364Z","city":"Lucknow","error":"The operation was aborted due to timeout"}
+{"at":"2026-12-09T22:34:28.374Z","city":"Patna","error":"The operation was aborted due to timeout"}
+{"at":"2026-12-09T22:34:46.382Z","city":"Bengaluru","error":"The operation was aborted due to timeout"}
+{"at":"2026-12-09T22:35:04.390Z","city":"Lahore","error":"The operation was aborted due to timeout"}
+{"at":"2026-12-09T22:35:22.399Z","city":"Dhaka","error":"The operation was aborted due to timeout"}
+{"at":"2026-12-09T22:35:40.408Z","city":"Kathmandu","error":"The operation was aborted due to timeout"}
