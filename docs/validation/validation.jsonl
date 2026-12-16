@@ -286,3 +286,12 @@
 {"at":"2026-12-16T03:48:33.411Z","city":"Lahore","error":"The operation was aborted due to timeout"}
 {"at":"2026-12-16T03:48:51.419Z","city":"Dhaka","error":"The operation was aborted due to timeout"}
 {"at":"2026-12-16T03:49:09.427Z","city":"Kathmandu","model":38.1,"ground":108.5,"monitors":6,"coverage":"partial"}
+{"at":"2026-12-16T15:28:36.039Z","city":"Delhi","error":"Upstream api.open-meteo.com returned 429"}
+{"at":"2026-12-16T15:28:44.173Z","city":"Mumbai","error":"Upstream api.open-meteo.com returned 429"}
+{"at":"2026-12-16T15:28:52.211Z","city":"Kolkata","error":"Upstream api.open-meteo.com returned 429"}
+{"at":"2026-12-16T15:29:00.242Z","city":"Lucknow","error":"Upstream api.open-meteo.com returned 429"}
+{"at":"2026-12-16T15:29:08.271Z","city":"Patna","error":"Upstream api.open-meteo.com returned 429"}
+{"at":"2026-12-16T15:29:16.300Z","city":"Bengaluru","error":"Upstream api.open-meteo.com returned 429"}
+{"at":"2026-12-16T15:29:24.330Z","city":"Lahore","error":"Upstream api.open-meteo.com returned 429"}
+{"at":"2026-12-16T15:29:32.359Z","city":"Dhaka","error":"Upstream api.open-meteo.com returned 429"}
+{"at":"2026-12-16T15:29:40.393Z","city":"Kathmandu","error":"Upstream api.open-meteo.com returned 429"}
